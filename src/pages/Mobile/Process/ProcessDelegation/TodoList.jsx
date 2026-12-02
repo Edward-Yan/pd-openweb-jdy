@@ -2,6 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon, LoadDiv, ScrollView } from 'ming-ui';
 import delegationtodoApi from 'src/pages/workflow/api/delegationtodo';
 import ProcessRecordInfo from 'mobile/ProcessRecord';
+import {
+  buildWorkflowDetailUrl,
+  shouldUseWorkflowIframe,
+} from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
 import Card from 'src/pages/Mobile/Process/Card';
 
 const PAGE_SIZE = 10;
@@ -119,6 +123,31 @@ function TodoList(props) {
     getTodoList(delegationId, pageIndex);
   };
 
+  /**
+   * 卡片点击：appid 命中 OA 配置时，直接打开认证中心页面（含目标页面的重定向地址），
+   * 认证通过后由认证中心重定向到目标 OA 页面
+   */
+  const openTodoItem = item => {
+    if (shouldUseWorkflowIframe(item)) {
+      setSelectCard(null);
+      buildWorkflowDetailUrl(item)
+        .then(src => {
+          if (src) {
+            window.location.href = src;
+          } else {
+            // 构建 URL 失败时退化为原生审批详情
+            setSelectCard(item);
+          }
+        })
+        .catch(() => {
+          setSelectCard(item);
+        });
+      return;
+    }
+
+    setSelectCard(item);
+  };
+
   return (
     <div className="flexColumn h100 bgSecondary">
       <div className="pTop10 pBottom10 pLeft15 pRight15 TxtRight">
@@ -141,7 +170,7 @@ function TodoList(props) {
                 renderBodyTitle={() => {
                   return item.entityName ? `${item.entityName}: ${item.title}` : item.title;
                 }}
-                onClick={() => setSelectCard(item)}
+                onClick={() => openTodoItem(item)}
               />
             ))}
             {todoPageInfo.moreLoading && (

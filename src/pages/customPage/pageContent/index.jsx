@@ -1,4 +1,4 @@
-import React, { Fragment, lazy, Suspense, useCallback, useEffect, useRef } from 'react';
+import React, { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { connect } from 'react-redux';
 import { bindActionCreators } from 'redux';
 import DocumentTitle from 'react-document-title';
@@ -29,6 +29,7 @@ import { emitter } from 'src/utils/platform/browser/dom';
 import { getTranslateInfo } from 'src/utils/services/app';
 import { getEmbedValue } from 'src/utils/services/app/embed';
 import { addBehaviorLog } from 'src/utils/services/project';
+import { buildAuthCenterUrl, fetchMutualTrustToken, parseMutualTrustParams } from '../mutualTrust';
 import { insertPortal, syncThemeConfig } from '../util';
 import CustomPageHeader from './CustomPageHeader';
 
@@ -148,6 +149,15 @@ function CustomPageContent(props) {
   const pageRequestRef = useRef(null);
   const previousPageIdRef = useRef(id);
   const [show, toggle] = useToggle(false);
+  // 记录跳转token，用于认证中心跳转
+  const [ssoToken, setSsoToken] = useState('');
+  // token 请求是否失败，失败时停止 loading 并在 iframe 位置展示加载失败提示
+  const [ssoTokenError, setSsoTokenError] = useState(false);
+  // 互信认证请求状态锁：将副作用从 renderContent 迁移至 useEffect，确保接口仅单次调用
+  // ssoFetchingRef：是否有请求进行中；ssoParamsKeyRef：已完成请求对应的参数键；ssoRequestIdRef：请求自增 ID，用于忽略过期回调
+  const ssoFetchingRef = useRef(false);
+  const ssoParamsKeyRef = useRef('');
+  const ssoRequestIdRef = useRef(0);
 
   const showFullscreen = () => {
     document.body.classList.add('customPageFullscreen');
@@ -271,6 +281,84 @@ function CustomPageContent(props) {
     getPage();
   };
 
+  // 互信认证：签名与 token 请求已抽至 ../mutualTrust 公用模块
+
+  // 互信认证：当 urlTemplate 含 sysMutualTrust=true 时请求 token
+  // 放在 useEffect 中执行，避免在 render 函数中发起副作用（render 可能被 React 多次调用）导致重复调用接口
+  useEffect(() => {
+    if (!urlTemplate) {
+      ssoParamsKeyRef.current = '';
+      ssoFetchingRef.current = false;
+      return;
+    }
+
+    // 构造完整 url（与 renderContent 中一致），用于解析互信参数
+    let url;
+
+    try {
+      const dataSource = transferValue(urlTemplate);
+      url = dataSource
+        .map(o => {
+          if (o.staticValue) return o.staticValue;
+          return encodeURIComponent(
+            getEmbedValue(
+              { projectId: appPkg.projectId, appId: ids.appId, groupId: ids.groupId, worksheetId: ids.worksheetId },
+              o.cid,
+            ),
+          );
+        })
+        .join('');
+    } catch {
+      return;
+    }
+
+    // 解析互信参数；未启用互信（sysMutualTrust !== 'true' 或 url 非法）时返回 null
+    const parsed = parseMutualTrustParams(url);
+    if (!parsed) return;
+
+    // 参数键：用于判断是否已为该组参数发起过请求
+    const paramsKey = parsed.paramsKey;
+
+    // 已有请求进行中，或已为相同参数完成过请求，则跳过，确保接口仅按预期单次调用
+    if (ssoFetchingRef.current || ssoParamsKeyRef.current === paramsKey) return;
+
+    const requestId = ++ssoRequestIdRef.current;
+    const isCurrent = () => ssoRequestIdRef.current === requestId;
+    // 用于在切换菜单/卸载时取消进行中的请求，避免上一个菜单的旧请求继续完成造成重复调用
+    const controller = new AbortController();
+
+    ssoFetchingRef.current = true;
+    ssoParamsKeyRef.current = paramsKey;
+    // 重置上次结果，触发 loading 渲染
+    setSsoToken('');
+    setSsoTokenError(false);
+
+    fetchMutualTrustToken(url, { signal: controller.signal })
+      .then(jumpToken => {
+        if (!isCurrent()) return;
+        setSsoToken(jumpToken);
+      })
+      .catch(error => {
+        // 请求失败：记录错误信息，在 iframe 位置展示加载失败提示
+        if (!isCurrent() || controller.signal.aborted) return;
+        setSsoTokenError(error.message || _l('互信认证请求失败'));
+      })
+      .finally(() => {
+        if (!isCurrent()) return;
+        ssoFetchingRef.current = false;
+      });
+
+    return () => {
+      // 切换菜单/卸载：取消进行中的请求，确保上一个菜单的 token 请求不再继续完成
+      controller.abort();
+      // 若仍是当前请求，释放锁并清空参数键，允许新一轮请求；旧请求的回调会因 isCurrent 失败而跳过
+      if (isCurrent()) {
+        ssoFetchingRef.current = false;
+        ssoParamsKeyRef.current = '';
+      }
+    };
+  }, [urlTemplate, appPkg.projectId, ids.appId, ids.groupId, ids.worksheetId]);
+
   const renderContent = () => {
     if (urlTemplate) {
       const dataSource = transferValue(urlTemplate);
@@ -292,15 +380,40 @@ function CustomPageContent(props) {
         }
       });
       const url = urlList.join('');
+      const urlParams = new URLSearchParams(new URL(url).search);
+      let urlFormat = '';
+
+      if (urlParams.get('sysMutualTrust') === 'true') {
+        // token 请求与防重锁逻辑已迁移至上方 useEffect，renderContent 保持纯渲染
+        if (ssoToken) {
+          // token 已就绪,则跳转认证中心
+          urlFormat = buildAuthCenterUrl(ssoToken);
+        } else if (ssoTokenError) {
+          // 请求失败：在 iframe 位置展示加载失败提示
+          return (
+            <div className="customPageContent h100 pAll0">
+              <div style={{ marginTop: '60px', textAlign: 'center', color: '#999' }}>{ssoTokenError}</div>
+            </div>
+          );
+        } else {
+          // 请求进行中先展示 loading，token 就绪后 setSsoToken 触发重新渲染
+          return <LoadDiv style={{ marginTop: '60px' }} />;
+        }
+      } else {
+        urlFormat = url;
+      }
+
       return (
         <div className="customPageContent h100 pAll0">
-          <iframe
-            className="w100 h100"
-            style={{ border: 'none' }}
-            allow={CUSTOM_PAGE_IFRAME_ALLOW}
-            allowFullScreen
-            src={insertPortal(url)}
-          />
+          {urlFormat && (
+            <iframe
+              className="w100 h100"
+              style={{ border: 'none' }}
+              allow={CUSTOM_PAGE_IFRAME_ALLOW}
+              allowFullScreen
+              src={insertPortal(urlFormat)}
+            />
+          )}
         </div>
       );
     }

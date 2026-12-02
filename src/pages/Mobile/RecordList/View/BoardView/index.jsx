@@ -9,6 +9,7 @@ import * as actions from 'mobile/RecordList/redux/actions';
 import ViewEmpty from 'worksheet/views/components/ViewEmpty';
 import { getAdvanceSetting } from 'src/utils/domain/control/advancedSetting';
 import RegExpValidator from 'src/utils/domain/validation/expression';
+import { tryIframeHookIntercept } from 'src/utils/domain/worksheet/recordNavigation';
 import { pathCompletion } from 'src/utils/platform/navigation/path';
 import { getTargetName } from 'src/utils/services/worksheet/board';
 import { getViewSelectFields, hasSecondGroupControl } from 'src/utils/services/worksheet/board';
@@ -104,6 +105,8 @@ const MobileBoardView = props => {
   };
 
   const openRecord = (updateRowParam, item) => {
+    // 自定义页面 iframe 弹框拦截（与网页端 handleRecordClick 钩子逻辑一致）
+    if (tryIframeHookIntercept(item)) return;
     const { clicktype, clickcid } = view.advancedSetting || {};
     // clicktype：点击操作 空或者0：打开记录 1：打开链接 2：无
     if (clicktype === '2') return;

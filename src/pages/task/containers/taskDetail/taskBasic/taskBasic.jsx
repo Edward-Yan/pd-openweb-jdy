@@ -7,7 +7,8 @@ import { Button, Flex, Select, Tooltip } from 'ming-ui/antd-components';
 import RichText from 'ming-ui/components/RichText';
 import Textarea from 'ming-ui/components/Textarea';
 import { dialogSelectUser } from 'ming-ui/functions';
-import { UserSelectPopover } from 'ming-ui/functions/quickSelectUser';
+import { quickSelectUser, UserSelectPopover } from 'ming-ui/functions/quickSelectUser';
+import taskCenterApi from 'src/api/taskCenter';
 import UploadFiles from 'src/components/UploadFiles';
 import UploadFilesTrigger from 'src/components/UploadFilesTrigger';
 import { navigateTo } from 'src/router/navigation/navigateTo';
@@ -15,7 +16,6 @@ import { htmlDecodeReg } from 'src/utils/core/string';
 import config, { OPEN_TYPE, RELATION_TYPES } from '../../../config/config';
 import {
   addTaskAttachments,
-  addTaskMember,
   addTaskTag,
   agreeApplyJoinTask,
   deleteAttachmentData,
@@ -65,7 +65,31 @@ class TaskBasic extends Component {
       isEditing: false,
       attachmentData: [],
       kcAttachmentData: [],
+      desktopMembers: [],
+      desktopViewers: [],
     };
+  }
+
+  /**
+   * 获取桌面端任务详情（members 负责人 / viewers 参与者）
+   */
+  fetchDesktopDetail = taskId => {
+    taskCenterApi
+      .getDesktopTaskDetail(taskId)
+      .then(res => {
+        if (res && res.success && this.props.taskId === taskId) {
+          const detail = res.data || {};
+          this.setState({
+            desktopMembers: Array.isArray(detail.members) ? detail.members : [],
+            desktopViewers: Array.isArray(detail.viewers) ? detail.viewers : [],
+          });
+        }
+      })
+      .catch(() => {});
+  };
+
+  componentDidMount() {
+    this.fetchDesktopDetail(this.props.taskId);
   }
 
   /**
@@ -75,6 +99,10 @@ class TaskBasic extends Component {
   componentDidUpdate(prevProps) {
     if (prevProps !== this.props) {
       const { data } = this.props.taskDetails[this.props.taskId];
+
+      if (this.props.taskId !== prevProps.taskId) {
+        this.fetchDesktopDetail(this.props.taskId);
+      }
 
       if (data.taskName !== this.state.taskName) {
         this.setState({
@@ -287,9 +315,15 @@ class TaskBasic extends Component {
    */
   handleChargeSelect = users => {
     const { taskId } = this.props;
+    const { data } = this.props.taskDetails[taskId];
     const user = users[0];
+    const prevChargeId = data.charge && data.charge.accountID;
     this.props.dispatch(
-      updateTaskCharge(taskId, user, '', () => this.afterUpdateTaskCharge(user.avatar, user.accountId)),
+      updateTaskCharge(taskId, user, '', () => {
+        this.afterUpdateTaskCharge(user.avatar, user.accountId);
+        // 把原指派人加为参与者后刷新
+        this.addPrevChargeAsViewer(taskId, prevChargeId);
+      }),
     );
   };
 
@@ -330,7 +364,7 @@ class TaskBasic extends Component {
         onClick={() => {
           dialogSelectUser({
             sourceId: taskId,
-            title: _l('选择负责人'),
+            title: _l('选择指派人'),
             showMoreInvite: false,
             fromType: 2,
             SelectUserSettings: {
@@ -340,8 +374,14 @@ class TaskBasic extends Component {
               unique: true,
               callback: users => {
                 const user = users[0];
+                const prevChargeId = data.charge && data.charge.accountID;
                 this.afterUpdateTaskCharge(user.avatar, user.accountId);
-                this.props.dispatch(updateTaskCharge(taskId, user, ''));
+                this.props.dispatch(
+                  updateTaskCharge(taskId, user, '', () => {
+                    // 把原指派人加为参与者后刷新
+                    this.addPrevChargeAsViewer(taskId, prevChargeId);
+                  }),
+                );
               },
             },
           });
@@ -405,6 +445,41 @@ class TaskBasic extends Component {
   };
 
   /**
+   * 桌面端成员item（负责人/参与者）: { accountId, avatar, fullName, status, member_type, apply_type }
+   */
+  renderDesktopMemberItem(item, i, hasAuth, isChargeRow) {
+    if (!item.accountId || item.status === 2) {
+      return null;
+    }
+
+    const account = {
+      accountID: item.accountId,
+      accountId: item.accountId,
+      avatar: item.avatar,
+      fullname: item.fullName,
+    };
+
+    return (
+      <span key={i} className="membersListItem">
+        <UserHead
+          className={cx({ gray: item.status && item.status !== 1 })}
+          user={{
+            userHead: item.avatar,
+            accountId: item.accountId,
+          }}
+          size={26}
+          secretType={1}
+          operation={
+            hasAuth || item.accountId === md.global.Account.accountId
+              ? this.renderMemberOpHtml(account, hasAuth, undefined, isChargeRow)
+              : null
+          }
+        />
+      </span>
+    );
+  }
+
+  /**
    * 任务成员item
    */
   renderMemberItem(item, i, hasAuth) {
@@ -436,7 +511,7 @@ class TaskBasic extends Component {
   /**
    * 成员 opHtml
    */
-  renderMemberOpHtml(account, hasAuth, isApply) {
+  renderMemberOpHtml(account, hasAuth, isApply, showChargeOp = true) {
     // 无权限经过我自己
     if (!hasAuth && md.global.Account.accountId === account.accountId) {
       return (
@@ -481,16 +556,18 @@ class TaskBasic extends Component {
 
     return (
       <Flex className="w100" align="center" gap={5}>
-        <Button
-          block
-          className="updateTaskCharge"
-          ellipsis
-          color="primary"
-          variant="outlined"
-          onClick={() => this.clickMemberFn('updateTaskCharge', account)}
-        >
-          {_l('设为负责人')}
-        </Button>
+        {showChargeOp && (
+          <Button
+            block
+            className="updateTaskCharge"
+            ellipsis
+            color="primary"
+            variant="outlined"
+            onClick={() => this.clickMemberFn('updateTaskCharge', account)}
+          >
+            {_l('设为负责人')}
+          </Button>
+        )}
         <Button
           block
           className="removeTaskMember"
@@ -516,15 +593,29 @@ class TaskBasic extends Component {
     };
 
     switch (clickOp) {
-      // 设为负责人
-      case 'updateTaskCharge':
+      // 设为指派人
+      case 'updateTaskCharge': {
+        const { data } = this.props.taskDetails[taskId];
+        const prevChargeId = data.charge && data.charge.accountID;
         this.props.dispatch(
-          updateTaskCharge(taskId, user, '', () => this.afterUpdateTaskCharge(user.avatar, user.accountId)),
+          updateTaskCharge(taskId, user, '', () => {
+            this.afterUpdateTaskCharge(user.avatar, user.accountId);
+            // 把原指派人加为参与者后刷新
+            this.addPrevChargeAsViewer(taskId, prevChargeId);
+          }),
         );
         return;
+      }
+
       // 移出成员
       case 'removeTaskMember':
-        removeTaskMember(user.accountId);
+        // 移除接口成功后再本地同步移除
+        removeTaskMember(user.accountId, () => {
+          this.setState(state => ({
+            desktopMembers: state.desktopMembers.filter(item => item.accountId !== user.accountId),
+            desktopViewers: state.desktopViewers.filter(item => item.accountId !== user.accountId),
+          }));
+        });
         return;
       // 同意
       case 'addMemberAgree':
@@ -540,32 +631,66 @@ class TaskBasic extends Component {
   };
 
   /**
-   * 添加成员
+   * 更换指派人后，把原指派人以参与者（type: 2）加入，再刷新负责人/参与者列表
    */
-  handleAddMembers = (users, callbackInviteResult) => {
-    const { taskId } = this.props;
-    const userIdArr = [];
-    const specialAccounts = {};
-
-    if (_.isFunction(callbackInviteResult)) {
-      users.forEach(item => {
-        specialAccounts[item.account] = item.fullname;
-      });
-    } else {
-      users.forEach(item => {
-        userIdArr.push(item.accountId);
-      });
+  addPrevChargeAsViewer(taskId, prevChargeAccountId) {
+    if (!prevChargeAccountId) {
+      this.fetchDesktopDetail(taskId);
+      return;
     }
 
-    this.props.dispatch(addTaskMember(taskId, userIdArr, specialAccounts, callbackInviteResult));
-  };
+    const { data } = this.props.taskDetails[taskId];
+    taskCenterApi
+      .webAddMembersToTask({
+        task_id: taskId,
+        account_ids: prevChargeAccountId,
+        project_id: data.projectID || '',
+        type: 2,
+      })
+      .catch(() => {})
+      .then(() => this.fetchDesktopDetail(taskId));
+  }
 
-  getAddMembersSelectProps() {
+  /**
+   * 添加桌面端成员（type: 1负责人 2参与者）
+   */
+  addDesktopMembers = type => evt => {
     const { taskId } = this.props;
     const { data } = this.props.taskDetails[taskId];
-    const existsIds = data.member.filter(item => item.type !== 3).map(item => item.account.accountID);
+    const list = type === 1 ? this.state.desktopMembers : this.state.desktopViewers;
+    const existsIds = list.filter(item => item.accountId).map(item => item.accountId);
 
-    return {
+    // 回调
+    const callback = (users, callbackInviteResult) => {
+      const accountIds = _.uniq(
+        users.map(item => (_.isFunction(callbackInviteResult) ? item.account : item.accountId)).filter(Boolean),
+      ).join(',');
+
+      if (!accountIds) {
+        return;
+      }
+
+      taskCenterApi
+        .webAddMembersToTask({
+          task_id: taskId,
+          account_ids: accountIds,
+          project_id: data.projectID || '',
+          type,
+        })
+        .then(res => {
+          if (res && res.success) {
+            this.fetchDesktopDetail(taskId);
+          } else {
+            alert((res && res.msg) || _l('添加失败'), 2);
+          }
+        })
+        .catch(error => {
+          const reason = (error && error.data && error.data.msg) || (error && error.message) || '';
+          alert(reason ? `${_l('添加失败')}：${reason}` : _l('添加失败'), 2);
+        });
+    };
+
+    quickSelectUser(evt.target, {
       sourceId: taskId,
       projectId: data.projectID,
       fromType: 2,
@@ -576,11 +701,11 @@ class TaskBasic extends Component {
         filterAccountIds: [data.charge.accountID, 'user-undefined'],
         selectedAccountIds: existsIds,
         projectId: checkIsProject(data.projectID) ? data.projectID : '',
-        callback: this.handleAddMembers,
+        callback,
       },
-      onSelect: this.handleAddMembers,
-    };
-  }
+      onSelect: callback,
+    });
+  };
 
   /**
    * 取消上传附件
@@ -635,7 +760,8 @@ class TaskBasic extends Component {
   };
 
   render() {
-    const { taskName, showTags, attachmentData, kcAttachmentData, isEditing } = this.state;
+    const { taskName, showTags, attachmentData, kcAttachmentData, isEditing, desktopMembers, desktopViewers } =
+      this.state;
     const { taskId, addTags, closeAddTags } = this.props;
     const { data } = this.props.taskDetails[taskId];
     const hasAuth = data.auth === config.auth.Charger || data.auth === config.auth.Member;
@@ -800,21 +926,34 @@ class TaskBasic extends Component {
               />
             </div>
             <div className="taskMembers">
-              <Tooltip title={_l('任务参与者')}>
+              <Tooltip title={_l('主要负责人')}>
                 <span className="taskContentIcon">
                   <i className="icon-group" />
                 </span>
               </Tooltip>
               <div className="membersList">
-                {(data.member || []).map((item, i) => this.renderMemberItem(item, i, hasAuth))}
+                {desktopMembers.map((item, i) => this.renderDesktopMemberItem(item, i, hasAuth))}
+                {hasAuth && (
+                  <Tooltip title={_l('添加任务负责人')}>
+                    <span className="colorPrimary detailAddMember" onClick={this.addDesktopMembers(1)}>
+                      <i className="icon-task-add-member-circle" />
+                    </span>
+                  </Tooltip>
+                )}
+              </div>
+            </div>
+            <div className="taskMembers">
+              <Tooltip title={_l('任务参与者')}>
+                <span className="taskContentIcon">
+                  <i className="icon-group-members" />
+                </span>
+              </Tooltip>
+              <div className="membersList">
+                {desktopViewers.map((item, i) => this.renderDesktopMemberItem(item, i, hasAuth, false))}
                 {hasAuth && (
                   <Tooltip title={_l('添加任务参与者')}>
-                    <span>
-                      <UserSelectPopover {...this.getAddMembersSelectProps()}>
-                        <span className="colorPrimary detailAddMember">
-                          <i className="icon-task-add-member-circle" />
-                        </span>
-                      </UserSelectPopover>
+                    <span className="colorPrimary detailAddMember" onClick={this.addDesktopMembers(2)}>
+                      <i className="icon-task-add-member-circle" />
                     </span>
                   </Tooltip>
                 )}

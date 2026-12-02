@@ -110,6 +110,25 @@ class Header extends Component {
     });
   };
 
+  handleZtttIPC = () => {
+    const { taskId } = this.props;
+    const { data } = this.props.taskDetails[taskId];
+    const members = data.member || [];
+    const currentUserIsCharge = data.charge?.accountID === md.global.Account.accountId;
+    const currentUserIsMember = members.some(item => item.account.accountID === md.global.Account.accountId);
+
+    // console.log('-------------------props', this.props);
+    // console.log('-------------------data', data);
+    console.log('-------------------ischarge,ismember:', currentUserIsCharge, currentUserIsMember);
+
+    if (currentUserIsCharge || currentUserIsMember) {
+      console.log('----------当前用户在任务中', taskId);
+      window.electron?.send('navigateToTaskChat', { taskId: taskId });
+    } else {
+      alert('没有该任务的任务通权限', 2);
+    }
+  };
+
   /**
    * 刷新
    */
@@ -429,6 +448,9 @@ class Header extends Component {
         onClick: this.delTask,
       },
     ].filter(Boolean);
+    const members = data.member || [];
+    const currentUserIsCharge = data.charge?.accountID === md.global.Account.accountId;
+    const currentUserIsMember = members.some(item => item.account.accountID === md.global.Account.accountId);
 
     return (
       <div className={cx('taskDetailHeader boxSizing flexRow')}>
@@ -442,6 +464,14 @@ class Header extends Component {
         >
           <i className="Font16 icon-ok mRight5" />
           {_l('标记完成')}
+        </div>
+        <div
+          className={cx('taskDetailStatusBtn colorPrimary borderColorPrimary mLeft15', {
+            taskDetailStatusBtnNo: !currentUserIsCharge && !currentUserIsMember,
+          })}
+          onClick={this.handleZtttIPC}
+        >
+          {'返回任务通'}
         </div>
 
         <div className="flex" />

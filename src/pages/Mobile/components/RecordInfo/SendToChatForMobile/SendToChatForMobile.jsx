@@ -1,15 +1,16 @@
 import React, { Component, Fragment } from 'react';
 import { Button, Popup, Toast } from 'antd-mobile';
 import { debounce } from 'lodash';
-import { Radio, ScrollView, UserHead } from 'ming-ui';
+import { ScrollView, UserHead } from 'ming-ui';
+import { Radio } from 'ming-ui/antd-components';
 import { mdNotification } from 'ming-ui/functions';
 import chatAjax from 'src/api/chat';
 import discussionAjax from 'src/api/discussion';
 import taskCenterAjax from 'src/api/taskCenter';
+import { SOURCE_TYPE } from 'src/components/comment/config';
 import Constant from 'src/pages/chat/utils/constant';
 import * as utils from 'src/pages/chat/utils/index';
 import * as socket from 'src/pages/chat/utils/socket';
-import { SOURCE_TYPE } from 'src/components/comment/config';
 import './SendToChatForMobile.less';
 
 const SHARE_TARGET = {
@@ -107,10 +108,12 @@ export default class SendToChatForMobile extends Component {
 
   handleSend = () => {
     const { shareTarget } = this.state;
+
     if (shareTarget === SHARE_TARGET.TASK) {
       this.handleSendToTask();
       return;
     }
+
     this.handleSendToChat();
   };
 
@@ -213,6 +216,7 @@ export default class SendToChatForMobile extends Component {
     }
 
     const { onClose = () => {} } = this.props;
+
     if (IM.socket.connected) {
       const { selectedUser } = this.state;
       const { msg = '', extra, title = '', url, text } = shareData;
@@ -235,14 +239,14 @@ export default class SendToChatForMobile extends Component {
       };
       if (!selectedUser?.type) return;
       socket.Message.send(selectedUser.type, Object.assign({}, sendMsg)).then(
-        result => {
+        () => {
           Toast.show({
             icon: 'success',
             content: _l('发送成功'),
           });
           onClose();
         },
-        result => {
+        () => {
           Toast.show({
             icon: 'fail',
             content: _l('发送失败'),
@@ -431,15 +435,17 @@ export default class SendToChatForMobile extends Component {
     return (
       <div className="mobile-send-to-chat-target">
         <Radio
-          text={_l('聊天')}
           checked={shareTarget === SHARE_TARGET.CHAT}
-          onClick={() => this.handleShareTargetChange(SHARE_TARGET.CHAT)}
-        />
+          onChange={() => this.handleShareTargetChange(SHARE_TARGET.CHAT)}
+        >
+          {_l('聊天')}
+        </Radio>
         <Radio
-          text={_l('任务通')}
           checked={shareTarget === SHARE_TARGET.TASK}
-          onClick={() => this.handleShareTargetChange(SHARE_TARGET.TASK)}
-        />
+          onChange={() => this.handleShareTargetChange(SHARE_TARGET.TASK)}
+        >
+          {_l('任务通')}
+        </Radio>
       </div>
     );
   };

@@ -6,7 +6,7 @@ import { UserHead } from 'ming-ui';
 import { Button, Flex, Select, Tooltip } from 'ming-ui/antd-components';
 import RichText from 'ming-ui/components/RichText';
 import Textarea from 'ming-ui/components/Textarea';
-import { dialogSelectUser, quickSelectUser } from 'ming-ui/functions';
+import { dialogSelectUser } from 'ming-ui/functions';
 import { UserSelectPopover } from 'ming-ui/functions/quickSelectUser';
 import taskCenterApi from 'src/api/taskCenter';
 import UploadFiles from 'src/components/UploadFiles';
@@ -652,19 +652,17 @@ class TaskBasic extends Component {
   }
 
   /**
-   * 添加桌面端成员（type: 1负责人 2参与者）
+   * 添加桌面端成员（type: 1负责人 2参与者）的 UserSelectPopover 配置
    */
-  addDesktopMembers = type => evt => {
+  getAddDesktopMembersProps = type => {
     const { taskId } = this.props;
     const { data } = this.props.taskDetails[taskId];
     const list = type === 1 ? this.state.desktopMembers : this.state.desktopViewers;
     const existsIds = list.filter(item => item.accountId).map(item => item.accountId);
 
-    // 回调
-    const callback = (users, callbackInviteResult) => {
-      const accountIds = _.uniq(
-        users.map(item => (_.isFunction(callbackInviteResult) ? item.account : item.accountId)).filter(Boolean),
-      ).join(',');
+    // 选中回调：写入任务通成员后刷新负责人/参与者列表
+    const onSelect = users => {
+      const accountIds = _.uniq(users.map(item => item.accountId).filter(Boolean)).join(',');
 
       if (!accountIds) {
         return;
@@ -690,21 +688,13 @@ class TaskBasic extends Component {
         });
     };
 
-    quickSelectUser(evt.target, {
-      sourceId: taskId,
-      projectId: data.projectID,
-      fromType: 2,
+    return {
+      projectId: checkIsProject(data.projectID) ? data.projectID : '',
       filterAccountIds: [data.charge.accountID, 'user-undefined'],
       selectedAccountIds: existsIds,
       includeUndefinedAndMySelf: true,
-      SelectUserSettings: {
-        filterAccountIds: [data.charge.accountID, 'user-undefined'],
-        selectedAccountIds: existsIds,
-        projectId: checkIsProject(data.projectID) ? data.projectID : '',
-        callback,
-      },
-      onSelect: callback,
-    });
+      onSelect,
+    };
   };
 
   /**
@@ -935,9 +925,11 @@ class TaskBasic extends Component {
                 {desktopMembers.map((item, i) => this.renderDesktopMemberItem(item, i, hasAuth))}
                 {hasAuth && (
                   <Tooltip title={_l('添加任务负责人')}>
-                    <span className="colorPrimary detailAddMember" onClick={this.addDesktopMembers(1)}>
-                      <i className="icon-task-add-member-circle" />
-                    </span>
+                    <UserSelectPopover {...this.getAddDesktopMembersProps(1)}>
+                      <span className="colorPrimary detailAddMember">
+                        <i className="icon-task-add-member-circle" />
+                      </span>
+                    </UserSelectPopover>
                   </Tooltip>
                 )}
               </div>
@@ -952,9 +944,11 @@ class TaskBasic extends Component {
                 {desktopViewers.map((item, i) => this.renderDesktopMemberItem(item, i, hasAuth, false))}
                 {hasAuth && (
                   <Tooltip title={_l('添加任务参与者')}>
-                    <span className="colorPrimary detailAddMember" onClick={this.addDesktopMembers(2)}>
-                      <i className="icon-task-add-member-circle" />
-                    </span>
+                    <UserSelectPopover {...this.getAddDesktopMembersProps(2)}>
+                      <span className="colorPrimary detailAddMember">
+                        <i className="icon-task-add-member-circle" />
+                      </span>
+                    </UserSelectPopover>
                   </Tooltip>
                 )}
               </div>

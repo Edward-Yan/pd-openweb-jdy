@@ -32,6 +32,10 @@ const CloseBtn = styled.button`
     color: rgba(0, 0, 0, 0.85);
     background: rgba(0, 0, 0, 0.04);
   }
+
+  &:focus {
+    outline: none;
+  }
 `;
 
 const IframeWrap = styled.div`
@@ -71,17 +75,17 @@ export default function IframeModal({ visible, src, title = '详情', onClose, a
 
   return (
     <Modal
-      visible={visible}
+      open={visible}
       closable={false}
       width="90%"
       footer={null}
       onCancel={handleClose}
       maskClosable={true}
       keyboard={true}
-      destroyOnClose={true}
+      destroyOnHidden={true}
       centered={true}
       style={{ maxWidth: 1680 }}
-      bodyStyle={{ padding: 24 }}
+      styles={{ body: { borderRadius: 5, padding: 5 } }}
     >
       <BodyWrap>
         <CloseBtn type="button" onClick={handleClose} title={_l('关闭')}>

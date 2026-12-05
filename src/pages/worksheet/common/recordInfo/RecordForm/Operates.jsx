@@ -1,6 +1,8 @@
 import React, { Component } from 'react';
 import _ from 'lodash';
 import PropTypes from 'prop-types';
+import ExcelCalcEntry, { buildConfigButton } from 'src/pages/worksheet/components/ExcelCalc';
+import { TEMPLATE_WORKSHEET_ID } from 'src/pages/worksheet/components/ExcelCalc/config';
 import RecordInfoContext from '../RecordInfoContext';
 import CustomButtonsAutoWidth from './CustomButtonsAutoWidth';
 
@@ -24,6 +26,7 @@ export default class Operates extends Component {
   state = {
     btnDisable: {},
     customBtns: [],
+    excelcalcVisible: false,
   };
 
   componentDidMount() {
@@ -96,6 +99,9 @@ export default class Operates extends Component {
     const { customBtns, btnDisable } = this.state;
     const { viewId, worksheetId, recordId, appId } = recordbase;
     const advancedSetting = _.get(view, 'advancedSetting') || {};
+    // 自定义 EXCEL 计算：仅在「EXCEL模板」表的记录详情注入「配置模板」按钮（见 ExcelCalc/config.js）
+    const excelcalcBtns =
+      worksheetId === TEMPLATE_WORKSHEET_ID ? [buildConfigButton(() => this.setState({ excelcalcVisible: true }))] : [];
     if (iseditting) return <div className="flex" style={{ lineHeight: 1, overflowX: 'hidden' }}></div>;
     return (
       <React.Fragment>
@@ -110,7 +116,7 @@ export default class Operates extends Component {
               worksheetId={worksheetId}
               recordId={recordId}
               {..._.pick(recordinfo, ['projectId', 'entityName'])}
-              buttons={customBtns}
+              buttons={[...customBtns, ...excelcalcBtns]}
               detailgroup={advancedSetting.detailgroup}
               detailbtns={advancedSetting.detailbtns}
               btnDisable={btnDisable}
@@ -128,6 +134,16 @@ export default class Operates extends Component {
             />
           </div>
         </div>
+        {excelcalcBtns.length > 0 && (
+          <ExcelCalcEntry
+            visible={!!this.state.excelcalcVisible}
+            worksheetId={worksheetId}
+            recordId={recordId}
+            appId={appId}
+            projectId={recordinfo.projectId}
+            onClose={() => this.setState({ excelcalcVisible: false })}
+          />
+        )}
       </React.Fragment>
     );
   }

@@ -1,0 +1,346 @@
+.excelCalcConfigDialog {
+  // ming-ui Dialog body 默认有 padding 且 body-content 固定 480px 高，这里全部接管
+  .mui-dialog-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--color-border-secondary);
+  }
+
+  .mui-dialog-body {
+    padding: 0;
+    overflow: hidden;
+    height: calc(100vh - 120px);
+    min-height: 600px;
+    box-sizing: border-box;
+
+    .mui-dialog-body-content {
+      height: 100%;
+    }
+  }
+
+  .excelCalcLayout {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    height: 100%;
+    min-height: 0;
+    background: var(--color-background-primary);
+  }
+
+  // 左侧：Filez 文档中台容器（占满剩余宽度）
+  .excelCalcDocWrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    background: var(--color-background-secondary);
+    border-right: 1px solid var(--color-border-secondary);
+    overflow: hidden;
+
+    .excelCalcDocContainer {
+      width: 100%;
+      height: 100%;
+
+      iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        display: block;
+      }
+    }
+
+    .excelCalcDocMask {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: var(--color-background-secondary);
+      color: var(--color-text-secondary);
+      font-size: 14px;
+      z-index: 2;
+
+      &.isError {
+        color: var(--color-error);
+      }
+
+      &.isEmpty {
+        background: var(--color-background-primary);
+      }
+    }
+
+    .excelCalcEmptyState {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+
+      .excelCalcEmptyIcon {
+        font-size: 64px;
+        color: var(--color-text-placeholder, #d9d9d9);
+      }
+
+      .excelCalcEmptyText {
+        font-size: 15px;
+        color: var(--color-text-secondary);
+        font-weight: 500;
+      }
+
+      .excelCalcEmptyTip {
+        font-size: 13px;
+        color: var(--color-text-tertiary);
+      }
+    }
+  }
+
+  // 右侧：配置面板（固定宽度，独立滚动，底部操作栏）
+  .excelCalcPanel {
+    display: flex;
+    flex-direction: column;
+    width: 360px;
+    flex-shrink: 0;
+    min-height: 0;
+    background: var(--color-background-primary);
+
+    .excelCalcPanelScroll {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .excelCalcSection {
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid var(--color-border-secondary);
+
+      &:last-child {
+        border-bottom: 0;
+      }
+
+      .excelCalcSectionTitle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 14px;
+        font-weight: bold;
+        color: var(--color-text-primary);
+        margin-bottom: 12px;
+
+        .excelCalcSectionTitleLeft {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .excelCalcSectionIcon {
+          font-size: 16px;
+          color: var(--color-primary);
+        }
+
+        .excelCalcSectionAction {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 24px;
+          height: 24px;
+          border-radius: 4px;
+          color: var(--color-text-tertiary);
+          cursor: pointer;
+          font-size: 14px;
+          font-weight: normal;
+
+          &:hover {
+            color: var(--color-primary);
+            background: var(--color-background-tertiary);
+          }
+
+          &.excelCalcAddBtn {
+            color: var(--color-primary);
+          }
+        }
+
+        .excelCalcSectionTip {
+          font-weight: normal;
+          font-size: 12px;
+          color: var(--color-text-tertiary);
+        }
+      }
+
+      .excelCalcField {
+        display: flex;
+        align-items: center;
+        margin-bottom: 10px;
+
+        .excelCalcFieldLabel {
+          width: 72px;
+          flex-shrink: 0;
+          font-size: 13px;
+          color: var(--color-text-secondary);
+        }
+
+        .excelCalcFieldValue {
+          flex: 1;
+          min-width: 0;
+        }
+      }
+    }
+
+    .excelCalcPickTip {
+      margin: 0 0 10px;
+      padding: 6px 10px;
+      border-radius: 4px;
+      font-size: 13px;
+      background: var(--color-warning-bg, rgba(255, 213, 79, 0.25));
+      color: var(--color-text-primary);
+    }
+
+    .excelCalcFooter {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 14px 16px;
+      border-top: 1px solid var(--color-border-secondary);
+      background: var(--color-background-primary);
+
+      .mui-btn {
+        border-radius: 6px;
+      }
+    }
+  }
+
+  // 数据源切换
+  .excelCalcSources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+
+    .excelCalcSourceItem {
+      max-width: 100%;
+      padding: 3px 10px;
+      border-radius: 14px;
+      font-size: 13px;
+      line-height: 20px;
+      color: var(--color-text-secondary);
+      background: var(--color-background-tertiary);
+      cursor: pointer;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+
+      &:hover {
+        color: var(--color-primary);
+      }
+
+      &.isActive {
+        color: var(--color-primary);
+        background: var(--color-primary-transparent, rgba(0, 0, 0, 0.06));
+        font-weight: bold;
+      }
+    }
+  }
+
+  // 映射列表
+  .excelCalcMappingList {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .excelCalcMappingItem {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    /* 「• 单元格」标签（原型：行首圆点 + 文字） */
+    .excelCalcCellTag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+      font-size: 13px;
+      color: var(--color-text-primary);
+
+      .excelCalcCellDot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+      }
+
+      &.isInput .excelCalcCellDot {
+        background: #f5a623;
+      }
+
+      &.isOutput .excelCalcCellDot {
+        background: #52c41a;
+      }
+    }
+
+    /* 单元格地址：只读输入框样式（地址仅由左侧点选产生） */
+    .excelCalcCellInput {
+      width: 72px;
+      flex-shrink: 0;
+      padding: 0 8px;
+      line-height: 32px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: 4px;
+      font-family: Consolas, Menlo, monospace;
+      font-size: 13px;
+      text-align: center;
+      background: var(--color-background-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: default;
+
+      &.isInput {
+        border-color: #f5a623;
+      }
+
+      &.isOutput {
+        border-color: #52c41a;
+      }
+    }
+
+    .excelCalcFieldSelect {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .excelCalcRemove {
+      flex-shrink: 0;
+      color: var(--color-text-tertiary);
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 34px;
+
+      &:hover {
+        color: var(--color-error);
+      }
+    }
+  }
+
+  .excelCalcAddBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: normal;
+    color: var(--color-primary);
+    cursor: pointer;
+
+    &:hover {
+      color: var(--color-primary-light);
+    }
+  }
+
+  .excelCalcEmpty {
+    font-size: 13px;
+    color: var(--color-text-tertiary);
+    margin-bottom: 8px;
+  }
+}

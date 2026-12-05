@@ -4,9 +4,9 @@
   "scripts": {
     "start": "cross-env API_SERVER=https://jdy.crecg-jt.com/ NODE_OPTIONS=--max_old_space_size=8192 node ./scripts/build.js dev:main",
     "start-nocoly": "cross-env API_SERVER=https://dev.nocoly.com NODE_OPTIONS=--max_old_space_size=8192 node ./scripts/build.js dev:main",
-    "release": "cross-env NODE_ENV=production API_SERVER=https://jdy.crecg-jt.com/ NODE_OPTIONS=--max_old_space_size=8192 node ./scripts/build.js release",
+    "release": "cross-env NODE_ENV=production API_SERVER=https://jdy.crecg-jt.com/wwwapi/ NODE_OPTIONS=--max_old_space_size=8192 node ./scripts/build.js release",
     "verify:webpack-assets": "node ./scripts/verifyWebpackAssets.js",
-    "publish": "cross-env NODE_ENV=production API_SERVER=https://jdy.crecg-jt.com/ node ./scripts/build.js publish",
+    "publish": "cross-env NODE_ENV=production API_SERVER=https://jdy.crecg-jt.com/wwwapi/ node ./scripts/build.js publish",
     "lang:sync-po": "node ./scripts/lang.js sync-po",
     "lang:build-js": "node ./scripts/lang.js build-js",
     "lang:clean-po": "node ./scripts/lang.js clean-po",

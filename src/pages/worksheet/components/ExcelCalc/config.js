@@ -1,12 +1,10 @@
 /**
  * 明道云自定义 EXCEL 计算 — 前端常量与按钮工厂
  *
- * 说明：所有 ID 来自《明道云自定义EXCEL计算开发文档（修订版）》§4 平台现状核查。
+ * 说明：模板表 id / 所属应用 id 由后端从执行应用配置表读取（GET /excel/template-tables），
+ * 前端不再硬编码；此处仅保留模板表内字段的控件 id。
  */
 
-/** 「EXCEL模板」工作表 */
-export const TEMPLATE_WORKSHEET_ID = '6b07a7c4160f982d0f0bbb47';
-export const TEMPLATE_APP_ID = 'c3b19d5f-4013-40f7-add3-135ad82febd9';
 /** 模板表字段：模板名称（文本） */
 export const TEMPLATE_TITLE_CONTROL_ID = '6b07a7c4160f982d0f0bbb48';
 /** 模板表字段：模板附件（附件，仅 xlsx） */

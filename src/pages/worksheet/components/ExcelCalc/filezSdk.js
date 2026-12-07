@@ -27,9 +27,9 @@ export function sdkUrl(clientTimeStamp = FILEZ.fallbackClientTimeStamp) {
  * @returns {Promise<string>} 失败回退 FILEZ.fallbackClientTimeStamp
  */
 export async function discoverClientTimeStamp() {
-  const versionUrl = process.env.NODE_ENV === 'production'
-    ? `${FILEZ.documentServerAddr}/version`
-    : '/filez/docs/version';
+  const versionUrl =
+    process.env.NODE_ENV === 'production' ? `${FILEZ.documentServerAddr}/version` : '/filez/docs/version';
+
   try {
     const res = await fetch(versionUrl, { signal: AbortSignal.timeout(5000) });
     const data = await res.json();
@@ -112,6 +112,7 @@ function patchWorkbookDispatch(app) {
             console.error('[excelcalc] SDK 原生事件派发失败', eventType, e),
           );
         }
+
         console.warn(
           '[excelcalc] getSheetByName 未命中，事件派发降级',
           eventType,
@@ -142,7 +143,6 @@ function patchWorkbookDispatch(app) {
  */
 export async function mountTemplate(selector, initConfig) {
   const SDK = await loadSdk();
-  console.log('[excelcalc] SDK.mount.length:', SDK.mount.length, 'selector:', selector);
 
   // SDK.mount 真实签名（从 sdk.js 反压缩源码确认）：
   //   mount(initConfig, selectorString, action?, options?)
@@ -151,33 +151,41 @@ export async function mountTemplate(selector, initConfig) {
 
   // 清理之前 mount 残留的 iframe/form 残骸（超时或异常中断可能留下）
   const container = typeof selector === 'string' ? document.querySelector(selector) : selector;
+
   if (container) {
     container.innerHTML = '';
   }
 
   // 后端返回的 URL 带了反引号，SDK 内部会拼接 URL，必须先 strip
-  const stripBackticks = s => String(s || '').trim().replace(/^[`´｀]+|[`´｀]+$/g, '');
+  const stripBackticks = s =>
+    String(s || '')
+      .trim()
+      .replace(/^[`´｀]+|[`´｀]+$/g, '');
   const cleanConfig = {
     ...initConfig,
     documentServerAddr: stripBackticks(initConfig.documentServerAddr),
-    repoConfig: initConfig.repoConfig ? {
-      ...initConfig.repoConfig,
-      downloadUrl: stripBackticks(initConfig.repoConfig.downloadUrl),
-    } : initConfig.repoConfig,
+    repoConfig: initConfig.repoConfig
+      ? {
+          ...initConfig.repoConfig,
+          downloadUrl: stripBackticks(initConfig.repoConfig.downloadUrl),
+        }
+      : initConfig.repoConfig,
   };
 
   // SDK.mount 第一个参数必须是 initConfig 对象
   const app = await Promise.race([
     SDK.mount(cleanConfig, selector),
-    new Promise((_, rej) => setTimeout(() => rej(new Error(_l('SDK.mount 超时，请检查浏览器 Network 面板中 iframe 请求'))), 15000)),
+    new Promise((_, rej) =>
+      setTimeout(() => rej(new Error(_l('SDK.mount 超时，请检查浏览器 Network 面板中 iframe 请求'))), 30000),
+    ),
   ]);
-  console.log('[excelcalc] SDK.mount OK, app:', !!app);
 
   const ok = await Promise.race([
     app.ready(),
-    new Promise((_, rej) => setTimeout(() => rej(new Error(_l('Filez 文档 ready() 超时，请检查浏览器 Network 面板中 iframe 请求'))), 30000)),
+    new Promise((_, rej) =>
+      setTimeout(() => rej(new Error(_l('Filez 文档 ready() 超时，请检查浏览器 Network 面板中 iframe 请求'))), 30000),
+    ),
   ]);
-  console.log('[excelcalc] app.ready() =', ok);
 
   if (ok === false) {
     throw new Error(_l('模板文档打开失败，请稍后重试'));
@@ -223,27 +231,11 @@ export function addListener(app, event, cb) {
     }
   };
 
-  let result = null;
-
   try {
-    result = app.addListener(event, wrapped);
+    app.addListener(event, wrapped);
   } catch (e) {
-    console.error('[excelcalc] 注册事件监听抛出异常', event, e);
-    return [[event, wrapped]];
+    console.error('[excelcalc] 注册事件监听失败', event, e);
   }
-
-  // SDK 的 Application.addListener 返回 Promise<eventId>：
-  // 订阅被文档确认时返回 event{id}，失败时【静默】返回空串（不抛错），
-  // 不检查的话表现为"点选单元格毫无反应"且无任何报错，这里显式暴露
-  Promise.resolve(result)
-    .then(eventId => {
-      if (eventId) {
-        console.info('[excelcalc] 已订阅事件', event, '→', eventId);
-      } else {
-        console.error('[excelcalc] 事件订阅未被文档确认（静默失败）：', event);
-      }
-    })
-    .catch(e => console.error('[excelcalc] 事件订阅异常', event, e));
 
   return [[event, wrapped]];
 }
@@ -322,6 +314,54 @@ export async function getSheets(app) {
 }
 
 /**
+ * 从应用实例上取 Sheet 对象：
+ * 优先从 getSheets() 填充的 ActiveWorkbook.sheets 缓存取（键 = 工作表名），
+ * 绕过 getSheetByName 内部的 SheetIsValidSheet 校验——部署实例该校验对部分 sheetName
+ * 返回空，导致 getSheetByName 错误地返回 undefined（见 patchWorkbookDispatch 注释）。
+ * 缓存未命中再走 getSheetByName 兜底。
+ */
+async function findSheet(app, sheetName) {
+  if (!app || !sheetName) return null;
+
+  const awb = app.ActiveWorkbook;
+  const cached = awb && awb.sheets && awb.sheets[sheetName];
+
+  if (cached) return cached;
+
+  try {
+    return await awb.getSheetByName(sheetName);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 激活（切换到）指定工作表：Sheet.activate()（中台 _sheet_setActiveSheet 动作）。
+ * 用于配置面板切换 Sheet 时同步文档视图；查表失败只告警并返回 false，不影响面板状态。
+ * @param {Application} app Filez 应用对象
+ * @param {string} sheetName 工作表名
+ * @returns {Promise<boolean>} 动作是否已发出
+ */
+export async function activateSheet(app, sheetName) {
+  if (!app || !sheetName) return false;
+
+  try {
+    const sheet = await findSheet(app, sheetName);
+
+    if (sheet && typeof sheet.activate === 'function') {
+      await sheet.activate();
+      return true;
+    }
+
+    console.warn('[excelcalc] activateSheet：未找到工作表', sheetName);
+  } catch (e) {
+    console.error('[excelcalc] activateSheet 失败', sheetName, e);
+  }
+
+  return false;
+}
+
+/**
  * 高亮管理器（与 Application 绑定）
  * - applyRange(range, sheetName, a1, color)：拾取时用实时 Range 高亮并记录原背景色
  * - applyForAddress(sheetName, a1, color)：按地址高亮（重放）
@@ -330,13 +370,8 @@ export async function getSheets(app) {
 export function createHighlighter(app) {
   const original = new Map(); // key: `${sheetName}|${a1}` -> prevColor|null
 
-  function getSheet(sheetName) {
-    try {
-      return app.ActiveWorkbook.getSheetByName(sheetName);
-    } catch {
-      return null;
-    }
-  }
+  // 查表走缓存优先的 findSheet（getSheetByName 在部署实例上对部分 sheetName 会误返回 undefined）
+  const getSheet = sheetName => findSheet(app, sheetName);
 
   async function recordOriginal(range, key) {
     if (original.has(key)) return;
@@ -362,7 +397,7 @@ export function createHighlighter(app) {
   }
 
   async function applyForAddress(sheetName, a1, color) {
-    const sheet = getSheet(sheetName);
+    const sheet = await getSheet(sheetName);
     const range = resolveRange(sheet, a1);
     if (!range) return false;
     await recordOriginal(range, `${sheetName}|${a1}`);
@@ -375,7 +410,7 @@ export function createHighlighter(app) {
     if (!original.has(key)) return;
     const prev = original.get(key);
     original.delete(key);
-    const sheet = getSheet(sheetName);
+    const sheet = await getSheet(sheetName);
     const range = resolveRange(sheet, a1);
     await setBackground(range, prev || '#FFFFFF');
   }

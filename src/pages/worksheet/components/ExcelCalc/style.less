@@ -184,6 +184,22 @@
           flex: 1;
           min-width: 0;
         }
+
+        /* 模板附件只读展示（由打开配置的记录决定，不可切换） */
+        .excelCalcTemplateStatic {
+          display: block;
+          width: 100%;
+          padding: 0 10px;
+          line-height: 32px;
+          border: 1px solid var(--color-border-strong);
+          border-radius: 4px;
+          font-size: 13px;
+          background: var(--color-background-primary);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          cursor: default;
+        }
       }
     }
 
@@ -321,20 +337,6 @@
       &:hover {
         color: var(--color-error);
       }
-    }
-  }
-
-  .excelCalcAddBtn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 13px;
-    font-weight: normal;
-    color: var(--color-primary);
-    cursor: pointer;
-
-    &:hover {
-      color: var(--color-primary-light);
     }
   }
 

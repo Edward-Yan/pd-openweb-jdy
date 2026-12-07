@@ -9,14 +9,12 @@ import {
   CONFIG_VERSION,
   INPUT_CONTROL_TYPES,
   OUTPUT_CONTROL_TYPES,
-  TEMPLATE_APP_ID,
   TEMPLATE_ATTACHMENT_CONTROL_ID,
   TEMPLATE_TITLE_CONTROL_ID,
-  TEMPLATE_WORKSHEET_ID,
 } from './config';
 import DataSelector from './DataSelector';
 import { a1FromRowCol, anchorOfRange, rangeA1, rangesIntersect } from './excelAddress';
-import { addListener, cleanup, createHighlighter, getEvents, getSheets, mountTemplate, normalizeRange } from './filezSdk';
+import { addListener, activateSheet, cleanup, createHighlighter, getEvents, getSheets, mountTemplate, normalizeRange } from './filezSdk';
 import MappingPanel from './MappingPanel';
 import TemplatePicker from './TemplatePicker';
 import './style.less';
@@ -46,7 +44,7 @@ function safeParse(text) {
  * 右侧：模板选择器 / 数据选择器 / 输入配置 / 输出配置 + 保存草稿 / 发布配置
  */
 export default function ExcelCalcConfigDialog(props) {
-  const { visible, recordId, appId, projectId, onClose } = props;
+  const { visible, worksheetId, recordId, appId, projectId, onClose } = props;
 
   const [phase, setPhase] = useState('loading'); // loading | mounting | ready | error
   const [errorMsg, setErrorMsg] = useState('');
@@ -89,8 +87,8 @@ export default function ExcelCalcConfigDialog(props) {
   /** 拉取「EXCEL模板」表的模板附件记录 */
   async function loadTemplateRecords() {
     const res = await worksheetAjax.getFilterRows({
-      appId: TEMPLATE_APP_ID,
-      worksheetId: TEMPLATE_WORKSHEET_ID,
+      appId,
+      worksheetId,
       pageSize: 100,
       pageIndex: 1,
       status: 1,
@@ -254,7 +252,7 @@ export default function ExcelCalcConfigDialog(props) {
   /** 兜底：按当前记录 rowId 单独拉取模板记录（getFilterRows 列表中找不到时） */
   async function loadCurrentRecord(rowId) {
     try {
-      const res = await worksheetAjax.getRowByID({ worksheetId: TEMPLATE_WORKSHEET_ID, rowId });
+      const res = await worksheetAjax.getRowByID({ worksheetId, rowId });
       const controls = (res && (res.receiveControls || res.row)) || [];
       const title = controls.find(c => c.controlId === TEMPLATE_TITLE_CONTROL_ID);
       const files = controls.find(c => c.controlId === TEMPLATE_ATTACHMENT_CONTROL_ID);
@@ -284,7 +282,7 @@ export default function ExcelCalcConfigDialog(props) {
     // docId 即模板记录 rowId，后端按 rowId 自查附件并拼回调下载地址，前端无需传 fileId/downloadUrl；
     // userId/displayName/email 无实际作用（后端用 defaultUser 兜底），不传
     const { initConfig } = await excelCalcApi.getFilezInitConfig({
-      worksheetId: TEMPLATE_WORKSHEET_ID,
+      worksheetId,
       rowId: record.rowId,
     });
 
@@ -409,36 +407,6 @@ export default function ExcelCalcConfigDialog(props) {
     setDirty(true);
   }
 
-  function handlePickRecord(rowId) {
-    const record = templateRecords.find(r => r.rowId === rowId);
-    if (!record) return;
-    const hasMappings = sources.some(s => (s.mappings || []).length);
-
-    const doSwitch = () => {
-      setTemplate({ ...record, sheetName: '' });
-      setSheets([]);
-      setDirty(true);
-      mountCurrent(record, '').catch(e => {
-        setPhase('error');
-        setErrorMsg(e.message || _l('打开模板失败'));
-        alert(e.message || _l('打开模板失败'), 2);
-      });
-    };
-
-    if (hasMappings) {
-      Dialog.confirm({
-        title: _l('切换模板'),
-        description: _l('切换模板将清空所有数据表的映射配置，确定继续？'),
-        onOk: () => {
-          resetMappings();
-          doSwitch();
-        },
-      });
-    } else {
-      doSwitch();
-    }
-  }
-
   function handlePickSheet(sheetName) {
     if (!template || template.sheetName === sheetName) return;
     const hasMappings = sources.some(s => (s.mappings || []).length);
@@ -446,6 +414,8 @@ export default function ExcelCalcConfigDialog(props) {
     const doSwitch = () => {
       setTemplate(prev => ({ ...prev, sheetName }));
       setDirty(true);
+      // 同步 Filez 文档视图到所选 Sheet（Sheet.activate()；失败不影响配置状态）
+      activateSheet(appRef.current, sheetName);
       // 切 sheet 不重挂载；配置按 template.sheetName 生效
     };
 
@@ -528,7 +498,7 @@ export default function ExcelCalcConfigDialog(props) {
       appId,
       appName: '',
       template: {
-        worksheetId: TEMPLATE_WORKSHEET_ID,
+        worksheetId,
         rowId: t.rowId || '',
         fileId: t.fileId || '',
         fileName: t.fileName || t.name || '',
@@ -580,7 +550,7 @@ export default function ExcelCalcConfigDialog(props) {
     const config = buildConfig();
     return {
       appId,
-      templateWorksheetId: TEMPLATE_WORKSHEET_ID,
+      templateWorksheetId: worksheetId,
       templateRowId: (template && template.rowId) || '',
       templateName: (template && (template.name || template.fileName)) || '',
       configJson: JSON.stringify(config),
@@ -691,11 +661,9 @@ export default function ExcelCalcConfigDialog(props) {
         <div className="excelCalcPanel">
           <ScrollView className="excelCalcPanelScroll">
             <TemplatePicker
-              records={templateRecords}
               sheets={sheets}
               template={template}
               disabled={isBusy}
-              onPickRecord={handlePickRecord}
               onPickSheet={handlePickSheet}
             />
             <DataSelector

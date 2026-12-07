@@ -2,7 +2,7 @@ import React, { Component } from 'react';
 import _ from 'lodash';
 import PropTypes from 'prop-types';
 import ExcelCalcEntry, { buildConfigButton } from 'src/pages/worksheet/components/ExcelCalc';
-import { TEMPLATE_WORKSHEET_ID } from 'src/pages/worksheet/components/ExcelCalc/config';
+import excelCalcApi from 'src/api/excelCalc';
 import RecordInfoContext from '../RecordInfoContext';
 import CustomButtonsAutoWidth from './CustomButtonsAutoWidth';
 
@@ -27,10 +27,13 @@ export default class Operates extends Component {
     btnDisable: {},
     customBtns: [],
     excelcalcVisible: false,
+    // 当前应用在执行应用配置表中登记的「模板表id」列表（后端 GET /excel/template-tables 读取）
+    excelcalcTemplateIds: [],
   };
 
   componentDidMount() {
     this.loadBtns();
+    this.loadExcelCalcTemplateIds();
     this.props.setRef(this);
     this.props.addRefreshEvents('loadcustombtns', () => {
       setTimeout(() => {
@@ -51,7 +54,27 @@ export default class Operates extends Component {
           btnDisable: {},
         });
       }
+
+      // 切换到其他应用的记录详情时，重新拉取该应用登记的模板表
+      if (this.props.recordbase.appId !== prevProps.recordbase.appId) {
+        this.loadExcelCalcTemplateIds();
+      }
     }
+  }
+
+  /** 拉取当前应用在执行应用配置表中登记的模板表 id；无配置记录时后端报错，视为非模板表 */
+  loadExcelCalcTemplateIds() {
+    const appId = this.props.recordbase && this.props.recordbase.appId;
+    if (!appId) return;
+
+    excelCalcApi
+      .listTemplateTables({ appId })
+      .then(res => {
+        this.setState({ excelcalcTemplateIds: (res && res.templateTableIds) || [] });
+      })
+      .catch(() => {
+        this.setState({ excelcalcTemplateIds: [] });
+      });
   }
 
   componentWillUnmount() {
@@ -99,9 +122,10 @@ export default class Operates extends Component {
     const { customBtns, btnDisable } = this.state;
     const { viewId, worksheetId, recordId, appId } = recordbase;
     const advancedSetting = _.get(view, 'advancedSetting') || {};
-    // 自定义 EXCEL 计算：仅在「EXCEL模板」表的记录详情注入「配置模板」按钮（见 ExcelCalc/config.js）
-    const excelcalcBtns =
-      worksheetId === TEMPLATE_WORKSHEET_ID ? [buildConfigButton(() => this.setState({ excelcalcVisible: true }))] : [];
+    // 自定义 EXCEL 计算：当前工作表是该应用在执行应用配置表中登记的「模板表」时，注入「配置模板」按钮
+    const excelcalcBtns = this.state.excelcalcTemplateIds.includes(worksheetId)
+      ? [buildConfigButton(() => this.setState({ excelcalcVisible: true }))]
+      : [];
     if (iseditting) return <div className="flex" style={{ lineHeight: 1, overflowX: 'hidden' }}></div>;
     return (
       <React.Fragment>

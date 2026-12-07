@@ -103,6 +103,12 @@ const proxyConfigs = [
     replace: '',
     server: publishConfig.apiServer,
   },
+  {
+    name: 'filez',
+    path: '/filez/',
+    replace: '/',
+    server: publishConfig.filezServer,
+  },
 ];
 
 // 把 proxy-middleware 替换为 http-proxy-middleware：

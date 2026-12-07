@@ -4,14 +4,19 @@ import SelectOtherWorksheetDialog from 'src/pages/worksheet/components/SelectWor
 
 /**
  * 数据选择器：配置映射的数据表（支持多个数据源，可跨应用选择，需对目标应用有编辑权限）
+ * 由标题栏设置图标打开选择弹框，弹框回显当前选中的工作表
  */
 export default function DataSelector({ projectId, sources, activeIndex, disabled, onAddSource, onSwitchSource }) {
   const [dialogVisible, setDialogVisible] = useState(false);
+  const activeSource = sources[activeIndex] || null;
 
-  const handleAdd = (appId, worksheetId, info) => {
+  const handleOk = (appId, worksheetId, info) => {
     setDialogVisible(false);
-    if (sources.some(s => s.worksheetId === worksheetId)) {
-      alert(_l('该工作表已在数据源列表中'), 3);
+    // 已在数据源列表中 → 直接切换到它（弹框已回显当前选中，重选同一表时静默返回）
+    const existingIndex = sources.findIndex(s => s.worksheetId === worksheetId);
+
+    if (existingIndex >= 0) {
+      onSwitchSource(existingIndex);
       return;
     }
 
@@ -31,7 +36,10 @@ export default function DataSelector({ projectId, sources, activeIndex, disabled
           <i className="icon-filter excelCalcSectionIcon" />
           {_l('数据选择器')}
         </span>
-        <span className="excelCalcSectionAction">
+        <span
+          className="excelCalcSectionAction"
+          onClick={() => !disabled && setDialogVisible(true)}
+        >
           <i className="icon-settings" />
         </span>
       </div>
@@ -48,18 +56,16 @@ export default function DataSelector({ projectId, sources, activeIndex, disabled
         ))}
         {!sources.length && <span className="excelCalcEmpty">{_l('尚未添加数据表')}</span>}
       </div>
-      <span className="excelCalcAddBtn" onClick={() => !disabled && setDialogVisible(true)}>
-        <i className="icon-plus" />
-        {_l('添加工作表')}
-      </span>
       {dialogVisible && (
         <SelectOtherWorksheetDialog
           projectId={projectId}
           worksheetType={0}
+          selectedAppId={activeSource && activeSource.appId}
+          selectedWorksheetId={activeSource && activeSource.worksheetId}
           visible
           title={_l('选择数据表')}
           description={_l('映射的输入/输出字段将绑定到该工作表的列字段')}
-          onOk={handleAdd}
+          onOk={handleOk}
           onHide={() => setDialogVisible(false)}
         />
       )}

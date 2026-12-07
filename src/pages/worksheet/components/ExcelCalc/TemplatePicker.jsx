@@ -3,13 +3,9 @@ import PropTypes from 'prop-types';
 import { Dropdown } from 'ming-ui';
 
 /**
- * 模板选择器：选择「EXCEL模板」表中的模板附件记录 + 该附件内的 sheet
+ * 模板选择器：展示当前模板附件（由打开配置弹框的记录决定，只读不可切换）+ 选择该附件内的 sheet
  */
-export default function TemplatePicker({ records, sheets, template, disabled, onPickRecord, onPickSheet }) {
-  const recordData = records.map(r => ({
-    text: r.name || r.fileName,
-    value: r.rowId,
-  }));
+export default function TemplatePicker({ sheets, template, disabled, onPickSheet }) {
   const sheetData = sheets.map(s => ({ text: s.name, value: s.name }));
 
   return (
@@ -24,17 +20,12 @@ export default function TemplatePicker({ records, sheets, template, disabled, on
       <div className="excelCalcField">
         <div className="excelCalcFieldLabel">{_l('模板附件')}</div>
         <div className="excelCalcFieldValue">
-          <Dropdown
-            isAppendToBody
-            border
-            className="w100"
-            disabled={disabled || !recordData.length}
-            placeholder={_l('选择模板附件')}
-            noData={_l('EXCEL模板表中暂无模板附件')}
-            data={recordData}
-            value={template ? template.rowId : undefined}
-            onChange={onPickRecord}
-          />
+          <div
+            className="excelCalcTemplateStatic"
+            title={(template && (template.name || template.fileName)) || ''}
+          >
+            {(template && (template.name || template.fileName)) || _l('未选择模板')}
+          </div>
         </div>
       </div>
       <div className="excelCalcField">
@@ -58,14 +49,6 @@ export default function TemplatePicker({ records, sheets, template, disabled, on
 }
 
 TemplatePicker.propTypes = {
-  records: PropTypes.arrayOf(
-    PropTypes.shape({
-      rowId: PropTypes.string,
-      name: PropTypes.string,
-      fileId: PropTypes.string,
-      fileName: PropTypes.string,
-    }),
-  ),
   sheets: PropTypes.arrayOf(PropTypes.shape({ name: PropTypes.string })),
   template: PropTypes.shape({
     rowId: PropTypes.string,
@@ -74,6 +57,5 @@ TemplatePicker.propTypes = {
     sheetName: PropTypes.string,
   }),
   disabled: PropTypes.bool,
-  onPickRecord: PropTypes.func,
   onPickSheet: PropTypes.func,
 };

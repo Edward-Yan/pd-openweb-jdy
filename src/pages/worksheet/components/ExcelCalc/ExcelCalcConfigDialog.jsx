@@ -51,7 +51,7 @@ export default function ExcelCalcConfigDialog(props) {
   const [templateRecords, setTemplateRecords] = useState([]);
   const [sheets, setSheets] = useState([]);
   const [template, setTemplate] = useState(null); // { rowId, name, fileId, fileName, sheetName }
-  const [sources, setSources] = useState([]); // [{ appId, worksheetId, worksheetName, controls, mappings }]
+  const [sources, setSources] = useState([]); // 单个数据源 [{ appId, worksheetId, worksheetName, appName, controls, mappings }]
   const [activeIndex, setActiveIndex] = useState(0);
   const [pickMode, setPickMode] = useState(null); // input | output | null
   const [dirty, setDirty] = useState(false);
@@ -124,12 +124,15 @@ export default function ExcelCalcConfigDialog(props) {
       fileName: t.fileName || (record && record.fileName) || '',
       sheetName: t.sheetName || '',
     };
+    // 仅支持单个数据源：旧配置含多个时只取第一个
     const restoredSources = (config.data || [])
       .filter(d => d.worksheetId)
+      .slice(0, 1)
       .map(d => ({
         appId: d.appId || appId,
         worksheetId: d.worksheetId,
         worksheetName: d.worksheetName || d.worksheetId,
+        appName: d.appName || '',
         controls: [],
         mappings: (d.mappings || []).map(m => ({
           id: uid(),
@@ -174,15 +177,6 @@ export default function ExcelCalcConfigDialog(props) {
   function handleSelectionChange(range) {
     const s = stateRef.current;
     const info = normalizeRange(range);
-    // PoC 观测点：校准 INDEX_BASE 与 mergeRange 结构（实施计划步骤 4）
-    console.info('[excelcalc][poc] selection', {
-      sheetName: info.sheetName,
-      row: info.row,
-      column: info.column,
-      endRow: info.endRow,
-      endColumn: info.endColumn,
-      mergeRange: info.mergeRange,
-    });
     if (s.phase !== 'ready' || !s.pickMode || !s.template) return;
     const direction = s.pickMode;
     const source = s.sources[s.activeIndex];
@@ -300,6 +294,14 @@ export default function ExcelCalcConfigDialog(props) {
       setSheets(sheetList);
     } else if (sheetName) {
       setSheets([{ name: sheetName }]);
+    }
+
+    // 未恢复上次选择的 sheet 时，默认选中打开文档时的第一个工作表（文档默认停在第一个 sheet）
+    if (!sheetName) {
+      const defaultSheet = sheetList.find(s => s && s.name);
+      if (defaultSheet) {
+        setTemplate(prev => (prev && !prev.sheetName ? { ...prev, sheetName: defaultSheet.name } : prev));
+      }
     }
 
     listenersRef.current = [
@@ -422,7 +424,7 @@ export default function ExcelCalcConfigDialog(props) {
     if (hasMappings) {
       Dialog.confirm({
         title: _l('切换 Sheet'),
-        description: _l('切换 Sheet 将清空所有数据表的映射配置（原 Sheet 高亮将恢复），确定继续？'),
+        description: _l('切换 Sheet 将清空所有数据表的映射配置，确定继续？'),
         onOk: () => {
           resetMappings();
           doSwitch();
@@ -433,13 +435,30 @@ export default function ExcelCalcConfigDialog(props) {
     }
   }
 
+  /** 仅支持配置一个数据表：已有数据源时，重新选择将替换它（有映射时先确认清空） */
   function handleAddSource(source) {
-    setSources(prev => {
-      ensureControls(source, prev.length);
-      return [...prev, source];
-    });
-    setActiveIndex(sources.length);
-    setDirty(true);
+    const prev = sources[0];
+
+    const apply = () => {
+      // 移除旧数据源映射的高亮
+      if (prev && highlighterRef.current) {
+        (prev.mappings || []).forEach(m => highlighterRef.current.restore(template.sheetName, m.cell));
+      }
+      setSources([source]);
+      setActiveIndex(0);
+      ensureControls(source, 0);
+      setDirty(true);
+    };
+
+    if (prev && (prev.mappings || []).length) {
+      Dialog.confirm({
+        title: _l('更换数据表'),
+        description: _l('更换数据表将清空「%0」的映射配置，确定继续？', prev.worksheetName),
+        onOk: apply,
+      });
+    } else {
+      apply();
+    }
   }
 
   function handleSwitchSource(index) {
@@ -509,6 +528,7 @@ export default function ExcelCalcConfigDialog(props) {
         appId: s.appId || appId,
         worksheetId: s.worksheetId,
         worksheetName: s.worksheetName,
+        appName: s.appName || '',
         mappings: (s.mappings || []).map(m => ({
           cell: m.cell,
           mergeRange: m.mergeRange || null,

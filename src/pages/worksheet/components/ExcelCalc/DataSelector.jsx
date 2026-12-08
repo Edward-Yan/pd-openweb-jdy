@@ -3,8 +3,8 @@ import PropTypes from 'prop-types';
 import SelectOtherWorksheetDialog from 'src/pages/worksheet/components/SelectWorksheet/SelectOtherWorksheetDialog/SelectOtherWorksheetDialog';
 
 /**
- * 数据选择器：配置映射的数据表（支持多个数据源，可跨应用选择，需对目标应用有编辑权限）
- * 由标题栏设置图标打开选择弹框，弹框回显当前选中的工作表
+ * 数据选择器：配置映射的数据表（仅支持一个，可跨应用选择，需对目标应用有编辑权限）
+ * 点击数据源项或标题栏设置图标打开选择弹框，已有数据源时重新选择即替换
  */
 export default function DataSelector({ projectId, sources, activeIndex, disabled, onAddSource, onSwitchSource }) {
   const [dialogVisible, setDialogVisible] = useState(false);
@@ -24,6 +24,7 @@ export default function DataSelector({ projectId, sources, activeIndex, disabled
       appId,
       worksheetId,
       worksheetName: (info && (info.workSheetName || info.worksheetName)) || worksheetId,
+      appName: (info && info.appName) || '',
       controls: [],
       mappings: [],
     });
@@ -48,10 +49,15 @@ export default function DataSelector({ projectId, sources, activeIndex, disabled
           <span
             key={`${s.appId}-${s.worksheetId}`}
             className={`excelCalcSourceItem${i === activeIndex ? ' isActive' : ''}`}
-            title={s.worksheetName}
-            onClick={() => onSwitchSource(i)}
+            title={s.appName ? `${s.appName}-${s.worksheetName}` : s.worksheetName}
+            onClick={() => {
+              if (disabled) return;
+              // 先切换为当前数据源（弹框回显选中项），再像设置图标一样打开选择弹框
+              onSwitchSource(i);
+              setDialogVisible(true);
+            }}
           >
-            {s.worksheetName}
+            {s.appName ? `${s.appName}-${s.worksheetName}` : s.worksheetName}
           </span>
         ))}
         {!sources.length && <span className="excelCalcEmpty">{_l('尚未添加数据表')}</span>}
@@ -80,6 +86,7 @@ DataSelector.propTypes = {
       appId: PropTypes.string,
       worksheetId: PropTypes.string,
       worksheetName: PropTypes.string,
+      appName: PropTypes.string,
     }),
   ),
   activeIndex: PropTypes.number,

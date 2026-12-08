@@ -2,10 +2,11 @@
  * 后端（excel-calculator）接口根地址。
  *
  * 线上由 nginx 将 https://zttt.crecg-jt.com/excelapi/ 反代到后端服务（路径去掉 /excelapi 前缀），
- * 后端 WebConfig 已放行 /excel/** 跨域；dev/本地联调不再走 serve.js 代理，统一直连线上地址。
+ * 当前本地联调直连本地后端 http://localhost:8787（后端 WebConfig 已放行 /excel/** 跨域）。
  * 与后端 @RequestMapping("/excel") 对齐：最终请求形如 {BASE}/template-config、{BASE}/filez/initconfig。
  */
-const API_BASE = 'https://zttt.crecg-jt.com/excelapi';
+const API_BASE = 'https://zttt.crecg-jt.com/excelapi/';
+// const API_BASE = 'http://localhost:8787';
 const BASE = `${API_BASE}/excel`;
 
 /**
@@ -154,6 +155,7 @@ export function triggerRowCalculate(args, savePromise) {
         .then(res => {
           const detail = res && res.details && res.details[0] && res.details[0].rows && res.details[0].rows[0];
           const error = detail && detail.error;
+
           if ((res && res.rowsFailed > 0) || error) {
             alert(_l('数据已保存，但同步计算输出失败：%0', error || _l('请检查模板计算配置')), 2);
           }

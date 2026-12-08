@@ -11,6 +11,7 @@
  * - 无 destroy/unmount API → 清理 = removeListener 全部监听 + 清空容器。
  */
 import { FILEZ } from './config';
+import { BASE } from '../../../api/excelCalc';
 import { a1FromRowCol, parseA1 } from './excelAddress';
 
 const SDK_DATA_ATTR = 'data-excelcalc-filez-sdk';
@@ -23,19 +24,18 @@ export function sdkUrl(clientTimeStamp = FILEZ.fallbackClientTimeStamp) {
 
 /**
  * 从 Filez /version 读取 clientTimeStamp（部署版本可能更新）
- * dev 环境走本地代理 /filez/ 避免 CORS，生产直连 documentServerAddr
+ * 统一走后端代理 GET /excel/filez/version（原样透传文档中台 JSON）：
+ * 浏览器直连 documentServerAddr/version 会被 CORS 拦截
+ * （线上 jdy.crecg-jt.com:3443 → zttt.crecg-jt.com:18002，文档服务不带 ACAO 头）
  * @returns {Promise<string>} 失败回退 FILEZ.fallbackClientTimeStamp
  */
 export async function discoverClientTimeStamp() {
-  const versionUrl =
-    process.env.NODE_ENV === 'production' ? `${FILEZ.documentServerAddr}/version` : '/filez/docs/version';
-
   try {
-    const res = await fetch(versionUrl, { signal: AbortSignal.timeout(5000) });
+    const res = await fetch(`${BASE}/filez/version`, { signal: AbortSignal.timeout(5000) });
     const data = await res.json();
     if (data && data.clientTimeStamp) return data.clientTimeStamp;
   } catch {
-    // CORS / 网络失败：使用构建期回退值
+    // 网络 / 代理失败：使用构建期回退值
   }
 
   return FILEZ.fallbackClientTimeStamp;
@@ -168,6 +168,7 @@ export async function mountTemplate(selector, initConfig) {
       ? {
           ...initConfig.repoConfig,
           downloadUrl: stripBackticks(initConfig.repoConfig.downloadUrl),
+          uploadUrl: stripBackticks(initConfig.repoConfig.uploadUrl),
         }
       : initConfig.repoConfig,
   };
@@ -176,14 +177,14 @@ export async function mountTemplate(selector, initConfig) {
   const app = await Promise.race([
     SDK.mount(cleanConfig, selector),
     new Promise((_, rej) =>
-      setTimeout(() => rej(new Error(_l('SDK.mount 超时，请检查浏览器 Network 面板中 iframe 请求'))), 30000),
+      setTimeout(() => rej(new Error(_l('SDK.mount 超时，请检查浏览器 Network 面板中 iframe 请求'))), 60000),
     ),
   ]);
 
   const ok = await Promise.race([
     app.ready(),
     new Promise((_, rej) =>
-      setTimeout(() => rej(new Error(_l('Filez 文档 ready() 超时，请检查浏览器 Network 面板中 iframe 请求'))), 30000),
+      setTimeout(() => rej(new Error(_l('Filez 文档 ready() 超时，请检查浏览器 Network 面板中 iframe 请求'))), 60000),
     ),
   ]);
 

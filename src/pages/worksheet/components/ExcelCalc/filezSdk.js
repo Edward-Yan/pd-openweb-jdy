@@ -10,8 +10,8 @@
  *   无公式读取 API；getAddress 未在该版本出现 → 地址由 excelAddress.js 本地计算。
  * - 无 destroy/unmount API → 清理 = removeListener 全部监听 + 清空容器。
  */
+import { BASE } from 'src/api/excelCalc';
 import { FILEZ } from './config';
-import { BASE } from '../../../api/excelCalc';
 import { a1FromRowCol, parseA1 } from './excelAddress';
 
 const SDK_DATA_ATTR = 'data-excelcalc-filez-sdk';

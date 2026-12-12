@@ -1,8 +1,8 @@
 import React, { Component } from 'react';
 import _ from 'lodash';
 import PropTypes from 'prop-types';
-import ExcelCalcEntry, { buildConfigButton } from 'src/pages/worksheet/components/ExcelCalc';
-import excelCalcApi from 'src/api/excelCalc';
+import ExcelCalcEntry, { buildConfigButton, buildFillButton, FillDataDialog } from 'src/pages/worksheet/components/ExcelCalc';
+import { preloadExcelAppConfig } from 'src/api/excelCalc';
 import RecordInfoContext from '../RecordInfoContext';
 import CustomButtonsAutoWidth from './CustomButtonsAutoWidth';
 
@@ -27,13 +27,15 @@ export default class Operates extends Component {
     btnDisable: {},
     customBtns: [],
     excelcalcVisible: false,
-    // 当前应用在执行应用配置表中登记的「模板表id」列表（后端 GET /excel/template-tables 读取）
-    excelcalcTemplateIds: [],
+    fillVisible: false,
+    // 当前应用的应用配置（PAGS 新架构，后端 GET /excel/app-config 读取）
+    // config: [{ worksheetId, worksheetName, opType: 'excel'|'template', templateWorksheetId }]
+    excelcalcConfig: [],
   };
 
   componentDidMount() {
     this.loadBtns();
-    this.loadExcelCalcTemplateIds();
+    this.loadExcelCalcConfig();
     this.props.setRef(this);
     this.props.addRefreshEvents('loadcustombtns', () => {
       setTimeout(() => {
@@ -55,26 +57,26 @@ export default class Operates extends Component {
         });
       }
 
-      // 切换到其他应用的记录详情时，重新拉取该应用登记的模板表
+      // 切换到其他应用的记录详情时，重新拉取该应用的应用配置
       if (this.props.recordbase.appId !== prevProps.recordbase.appId) {
-        this.loadExcelCalcTemplateIds();
+        this.loadExcelCalcConfig();
       }
     }
   }
 
-  /** 拉取当前应用在执行应用配置表中登记的模板表 id；无配置记录时后端报错，视为非模板表 */
-  loadExcelCalcTemplateIds() {
+  /**
+   * 读取当前应用的应用配置（PAGS 新架构）。
+   * 配置已在进入应用时（WorkSheet 挂载）预加载进缓存——此处命中缓存同步取值，
+   * 偶发缓存未命中（预加载未完成）时复用预加载 Promise，不重复发请求。
+   * 未登记/配置非法时结果为 null，视为不注入按钮。
+   */
+  loadExcelCalcConfig() {
     const appId = this.props.recordbase && this.props.recordbase.appId;
     if (!appId) return;
 
-    excelCalcApi
-      .listTemplateTables({ appId })
-      .then(res => {
-        this.setState({ excelcalcTemplateIds: (res && res.templateTableIds) || [] });
-      })
-      .catch(() => {
-        this.setState({ excelcalcTemplateIds: [] });
-      });
+    preloadExcelAppConfig(appId).then(res => {
+      this.setState({ excelcalcConfig: (res && res.config) || [] });
+    });
   }
 
   componentWillUnmount() {
@@ -122,10 +124,14 @@ export default class Operates extends Component {
     const { customBtns, btnDisable } = this.state;
     const { viewId, worksheetId, recordId, appId } = recordbase;
     const advancedSetting = _.get(view, 'advancedSetting') || {};
-    // 自定义 EXCEL 计算：当前工作表是该应用在执行应用配置表中登记的「模板表」时，注入「配置模板」按钮
-    const excelcalcBtns = this.state.excelcalcTemplateIds.includes(worksheetId)
-      ? [buildConfigButton(() => this.setState({ excelcalcVisible: true }))]
-      : [];
+    // 自定义 EXCEL 计算（PAGS 新架构）：当前工作表在应用配置中登记时，按 opType 注入对应按钮
+    // opType=template →「配置模板」；opType=excel →「填写数据」（弹框 P3 实现，当前占位提示）
+    const excelCalcEntry = this.state.excelcalcConfig.find(entry => entry.worksheetId === worksheetId);
+    const excelcalcBtns = !excelCalcEntry
+      ? []
+      : excelCalcEntry.opType === 'template'
+        ? [buildConfigButton(() => this.setState({ excelcalcVisible: true }))]
+        : [buildFillButton(() => this.setState({ fillVisible: true }))];
     if (iseditting) return <div className="flex" style={{ lineHeight: 1, overflowX: 'hidden' }}></div>;
     return (
       <React.Fragment>
@@ -159,14 +165,23 @@ export default class Operates extends Component {
           </div>
         </div>
         {excelcalcBtns.length > 0 && (
-          <ExcelCalcEntry
-            visible={!!this.state.excelcalcVisible}
-            worksheetId={worksheetId}
-            recordId={recordId}
-            appId={appId}
-            projectId={recordinfo.projectId}
-            onClose={() => this.setState({ excelcalcVisible: false })}
-          />
+          <React.Fragment>
+            <ExcelCalcEntry
+              visible={!!this.state.excelcalcVisible && excelCalcEntry.opType === 'template'}
+              worksheetId={worksheetId}
+              recordId={recordId}
+              appId={appId}
+              projectId={recordinfo.projectId}
+              onClose={() => this.setState({ excelcalcVisible: false })}
+            />
+            <FillDataDialog
+              visible={!!this.state.fillVisible && excelCalcEntry.opType === 'excel'}
+              worksheetId={worksheetId}
+              recordId={recordId}
+              appId={appId}
+              onClose={() => this.setState({ fillVisible: false })}
+            />
+          </React.Fragment>
         )}
       </React.Fragment>
     );

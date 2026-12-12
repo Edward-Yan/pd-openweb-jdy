@@ -38,12 +38,19 @@ export default function MappingPanel({
             else onStartPick(direction);
           }}
         >
-          <i className={`icon-${isPicking ? 'minus' : 'plus'}`} />
+          {isPicking ? (
+            <span className="excelCalcFinishBtn">{_l('完成')}</span>
+          ) : (
+            <i className="icon-plus" />
+          )}
         </span>
       </div>
       {isPicking && (
         <div className="excelCalcPickTip">
-          {_l('请在左侧表格中点选要%0的单元格', direction === 'input' ? _l('写入') : _l('回写'))}
+          {_l(
+            '请连续点选左侧表格中要%0的单元格；再次点击已配置单元格可删除该映射；点击「完成」结束',
+            direction === 'input' ? _l('回填') : _l('回写'),
+          )}
         </div>
       )}
       <div className="excelCalcMappingList">
@@ -59,6 +66,7 @@ export default function MappingPanel({
             >
               {m.cell}
             </span>
+            {/* 输入/输出映射都必须绑定字段：输入用于打开填写时按数据记录值回填，输出用于计算回填 */}
             <div className="excelCalcFieldSelect">
               <ControlSelect
                 disabled={disabled}
@@ -95,7 +103,9 @@ MappingPanel.propTypes = {
   controls: PropTypes.arrayOf(PropTypes.shape({})),
   pickMode: PropTypes.oneOf(['input', 'output', null]),
   disabled: PropTypes.bool,
+  /** 开始批量拾取（+ 号点击） */
   onStartPick: PropTypes.func,
+  /** 结束批量拾取（「完成」按钮点击） */
   onCancelPick: PropTypes.func,
   onChangeField: PropTypes.func,
   onRemove: PropTypes.func,

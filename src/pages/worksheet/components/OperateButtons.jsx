@@ -8,6 +8,8 @@ import CustomButtonsWithAutoWidth from 'worksheet/common/recordInfo/RecordForm/C
 import { handleSystemPrintRecord, handleTemplateRecordPrint } from 'worksheet/common/recordInfo/RecordForm/PrintList';
 import SheetContext from 'worksheet/common/Sheet/SheetContext';
 import { handleCopyRecord, handleDeleteRecord, handleShareRecord } from 'worksheet/components/RecordOperate';
+import FillDataDialog from './ExcelCalc/FillDataDialog';
+import { FILL_BUTTON_ID, getExcelCalcGridFillButton } from './ExcelCalc/config';
 import {
   filterButtonBySheetSwitchPermit,
   getSheetOperatesButtons,
@@ -99,7 +101,9 @@ export default function OperateButtons({
   const { isCharge, appId, projectId, worksheetId, view, sheetButtons, printList, sheetSwitchPermit, controls } =
     context || {};
   const [btnDisable, setBtnDisable] = useState({});
-  const conRef = useRef();
+  // ExcelCalc「填写数据」：行尾操作列注入按钮点击后打开的记录 id
+  const [fillRecordId, setFillRecordId] = useState(null);
+  const conRef = useRef(null);
   const [width, setWidth] = useState(0);
   const [loading, setLoading] = useState(isInCard);
   const viewId = view?.viewId;
@@ -108,6 +112,11 @@ export default function OperateButtons({
     printList,
   });
   buttons = filterButtonBySheetSwitchPermit(buttons, sheetSwitchPermit, viewId, row);
+  // ExcelCalc 二开注入：应用配置登记的数据表（opType=excel）在行尾操作列追加「填写数据」
+  const excelCalcFillButton = getExcelCalcGridFillButton(appId, worksheetId);
+  if (excelCalcFillButton) {
+    buttons = [...buttons, excelCalcFillButton];
+  }
   if (_.isObject(status)) {
     const isCustomBtnDisabled = button => button.type === 'custom_button' && !status[`${recordId}-${button.btnId}`];
     buttons = buttons.map(button => ({
@@ -233,6 +242,8 @@ export default function OperateButtons({
                       recordId,
                       rowIds: [recordId],
                     });
+                  } else if (button.type === FILL_BUTTON_ID) {
+                    setFillRecordId(recordId);
                   } else if (button.type === 'print') {
                     worksheetAjax
                       .getPrintList({
@@ -281,6 +292,13 @@ export default function OperateButtons({
           visibleNum={visibleNum}
         />
       )}
+      <FillDataDialog
+        visible={!!fillRecordId}
+        appId={appId}
+        worksheetId={worksheetId}
+        recordId={fillRecordId}
+        onClose={() => setFillRecordId(null)}
+      />
     </Wrapper>
   );
 }

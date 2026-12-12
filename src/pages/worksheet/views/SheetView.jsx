@@ -48,6 +48,7 @@ import {
   getSheetOperatesButtons,
   getSheetOperatesButtonsStyle,
 } from 'src/utils/worksheet';
+import { getExcelCalcGridFillButton } from '../components/ExcelCalc/config';
 import SheetContext from '../common/Sheet/SheetContext';
 import ColumnVisibilityControl from './components/ColumnVisibilityControl';
 import ToolBar from './HierarchyView/ToolBar';
@@ -500,21 +501,24 @@ class TableViewBase extends React.Component {
   }
 
   getOperateButtons = props => {
-    const { view, sheetButtons, printList } = props;
+    const { view, sheetButtons, printList, appId, worksheetId } = props;
     let operatesButtons = getSheetOperatesButtons(view, {
       buttons: sheetButtons,
       printList,
     });
     operatesButtons = filterButtonBySheetSwitchPermit(operatesButtons, this.sheetSwitchPermit, view.viewId);
+    // ExcelCalc 二开注入：应用配置登记的数据表（opType=excel）行尾操作列追加「填写数据」
+    // （需与 OperateButtons 的渲染保持一致，否则列宽计算与整列显示判定会漏掉该按钮）
+    const excelCalcFillButton = getExcelCalcGridFillButton(appId, worksheetId);
+    if (excelCalcFillButton) {
+      operatesButtons = [...operatesButtons, excelCalcFillButton];
+    }
     return operatesButtons;
   };
 
   getOperateButtonsMaxWidth = ({ style, visibleNum, showIcon, rows }) => {
-    const { view, sheetButtons, printList } = this.props;
-    let operatesButtons = getSheetOperatesButtons(view, {
-      buttons: sheetButtons,
-      printList,
-    });
+    const { view } = this.props;
+    const operatesButtons = this.getOperateButtons(this.props);
 
     if (!rows.length || !operatesButtons.length) {
       return 0;

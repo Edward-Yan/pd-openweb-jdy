@@ -9,14 +9,12 @@ import {
   CONFIG_VERSION,
   INPUT_CONTROL_TYPES,
   OUTPUT_CONTROL_TYPES,
-  TEMPLATE_ATTACHMENT_CONTROL_ID,
-  TEMPLATE_TITLE_CONTROL_ID,
 } from './config';
-import DataSelector from './DataSelector';
 import { a1FromRowCol, anchorOfRange, rangeA1, rangesIntersect } from './excelAddress';
 import { addListener, activateSheet, cleanup, createHighlighter, getEvents, getSheets, mountTemplate, normalizeRange } from './filezSdk';
 import MappingPanel from './MappingPanel';
 import TemplatePicker from './TemplatePicker';
+import DataPicker from './DataPicker';
 import './style.less';
 
 const DIRECTION_NAME = { input: _l('输入'), output: _l('输出') };
@@ -26,7 +24,7 @@ const CONTAINER_ID = 'excelcalc-doc-container';
 let uidSeed = 0;
 const uid = () => `map_${Date.now().toString(36)}_${uidSeed++}`;
 
-/** 安全解析 JSON 字符串（configJson / 附件字段），失败返回 null */
+/** 安全解析 JSON 字符串，失败返回 null */
 function safeParse(text) {
   if (typeof text !== 'string' || !text) return null;
 
@@ -38,25 +36,23 @@ function safeParse(text) {
 }
 
 /**
- * EXCEL 模板配置弹框
+ * EXCEL 模板配置弹框（PAGS 新架构）
  *
- * 左侧：Filez 文档中台（ZOfficeSDK.mount 自动创建 iframe）
- * 右侧：模板选择器 / 数据选择器 / 输入配置 / 输出配置 + 保存草稿 / 发布配置
+ * 在模板表记录详情打开：左侧 Filez 文档，右侧工作表选择器 / 数据选择器 / 输入输出映射配置。
+ * 数据表由数据选择器选择（可跨应用），关联关系随 configJson 存入模板记录；
+ * 保存即把扁平 schema 的 configJson 覆盖写回当前模板记录。
  */
 export default function ExcelCalcConfigDialog(props) {
-  const { visible, worksheetId, recordId, appId, projectId, onClose } = props;
+  const { visible, worksheetId, recordId, appId, onClose } = props;
 
-  const [phase, setPhase] = useState('loading'); // loading | mounting | ready | error
+  const [phase, setPhase] = useState('loading'); // loading | mounting | ready | empty | error
   const [errorMsg, setErrorMsg] = useState('');
-  const [templateRecords, setTemplateRecords] = useState([]);
   const [sheets, setSheets] = useState([]);
-  const [template, setTemplate] = useState(null); // { rowId, name, fileId, fileName, sheetName }
-  const [sources, setSources] = useState([]); // 单个数据源 [{ appId, worksheetId, worksheetName, appName, controls, mappings }]
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [template, setTemplate] = useState(null); // { rowId, name, fileName, sheetName }
+  const [source, setSource] = useState(null); // { dataAppId, dataAppName, worksheetId, worksheetName, controls, mappings }
   const [pickMode, setPickMode] = useState(null); // input | output | null
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [fileHash, setFileHash] = useState('');
   // Dialog 的 width 会被 parseInt 成 px，必须传数字（"90vw" 会变成 90px）
   const [dialogWidth] = useState(() => Math.max(1200, Math.round(window.innerWidth * 0.92)));
 
@@ -66,7 +62,6 @@ export default function ExcelCalcConfigDialog(props) {
   // 保证 Filez 事件回调始终读到最新状态（每次渲染提交后同步）
   const stateRef = useRef({});
 
-  const activeSource = sources[activeIndex] || null;
   const isBusy = saving || phase !== 'ready';
 
   /* ==================== 生命周期 ==================== */
@@ -84,103 +79,59 @@ export default function ExcelCalcConfigDialog(props) {
 
   /* ==================== 数据加载 ==================== */
 
-  /** 拉取「EXCEL模板」表的模板附件记录 */
-  async function loadTemplateRecords() {
-    const res = await worksheetAjax.getFilterRows({
-      appId,
-      worksheetId,
-      pageSize: 100,
-      pageIndex: 1,
-      status: 1,
-      notGetTotal: true,
-    });
-    const rows = (res && res.data) || [];
-    return rows
-      .map(row => {
-        const title = row[TEMPLATE_TITLE_CONTROL_ID];
-        const name = typeof title === 'string' && title ? title : '';
-        const files = safeParse(row[TEMPLATE_ATTACHMENT_CONTROL_ID]) || [];
-        const file = files[0];
-        const fileId = file && file.fileId;
-        return {
-          rowId: row.rowid,
-          name,
-          fileId: fileId || '',
-          fileName: (file && (file.originalFilename || file.name)) || '',
-          ext: file && file.ext,
-        };
-      })
-  }
-
-  /** 从已保存配置恢复模板/数据源/映射（controls 按需加载） */
-  function restoreFromConfig(config, records) {
-    if (!config || !config.template) return null;
-    const t = config.template;
-    const record = records.find(r => r.rowId === t.rowId);
-    const restoredTemplate = {
-      rowId: t.rowId,
-      name: (record && record.name) || '',
-      fileId: t.fileId || (record && record.fileId) || '',
-      fileName: t.fileName || (record && record.fileName) || '',
-      sheetName: t.sheetName || '',
-    };
-    // 仅支持单个数据源：旧配置含多个时只取第一个
-    const restoredSources = (config.data || [])
-      .filter(d => d.worksheetId)
-      .slice(0, 1)
-      .map(d => ({
-        appId: d.appId || appId,
-        worksheetId: d.worksheetId,
-        worksheetName: d.worksheetName || d.worksheetId,
-        appName: d.appName || '',
-        controls: [],
-        mappings: (d.mappings || []).map(m => ({
-          id: uid(),
-          cell: m.cell,
-          mergeRange: m.mergeRange || null,
-          direction: m.direction,
-          controlId: m.controlId || '',
-          controlName: m.fieldName || '',
-          controlType: m.controlType || null,
-        })),
-      }));
-    setFileHash(t.fileHash || '');
-    return { template: restoredTemplate, sources: restoredSources };
-  }
-
-  /** 加载当前数据源的字段列表（getWorksheetInfo getTemplate） */
-  async function ensureControls(source, index) {
-    if (!source || source.controls.length) return;
+  /** 加载所选数据表的字段列表（getWorksheetInfo getTemplate；数据表可跨应用，appId 传其所属应用） */
+  async function ensureControls(current) {
+    if (!current || !current.worksheetId || current.controls.length) return;
     try {
       const info = await worksheetAjax.getWorksheetInfo({
-        worksheetId: source.worksheetId,
+        appId: current.dataAppId,
+        worksheetId: current.worksheetId,
         getTemplate: true,
         getViews: false,
       });
       const controls = (info && info.template && info.template.controls) || [];
-      setSources(prev => prev.map((s, i) => (i === index ? { ...s, controls } : s)));
+      setSource(prev => (prev && prev.worksheetId === current.worksheetId ? { ...prev, controls } : prev));
     } catch (e) {
       alert((e && e.message) || _l('加载工作表字段失败'), 2);
     }
   }
 
+  /** 从模板记录上的扁平 configJson 恢复数据表关联、sheetName 与映射 */
+  function restoreFromConfig(config) {
+    if (!config) return null;
+    return {
+      dataAppId: config.dataAppId || '',
+      dataAppName: config.dataAppName || '',
+      worksheetId: config.dataWorksheetId || '',
+      worksheetName: config.dataWorksheetName || '',
+      sheetName: config.sheetName || '',
+      mappings: (config.mappings || []).map(m => ({
+        id: uid(),
+        cell: m.cell,
+        mergeRange: m.mergeRange || null,
+        direction: m.direction,
+        controlId: m.controlId || '',
+        controlName: m.fieldName || '',
+        controlType: m.controlType || null,
+      })),
+    };
+  }
+
   /* ==================== Filez 交互 ==================== */
 
   function handleSessionExpire() {
-    // token 过期：重新签发并重挂载
     const current = stateRef.current.template;
     if (!current) return;
     alert(_l('文档会话已过期，正在重新打开…'), 3);
-    mountCurrent(current, current.sheetName).catch(e => alert(e.message, 2));
+    mountCurrent(current.rowId, current.sheetName).catch(e => alert(e.message, 2));
   }
 
   function handleSelectionChange(range) {
     const s = stateRef.current;
     const info = normalizeRange(range);
-    if (s.phase !== 'ready' || !s.pickMode || !s.template) return;
+    if (s.phase !== 'ready' || !s.pickMode || !s.template || !s.source) return;
     const direction = s.pickMode;
-    const source = s.sources[s.activeIndex];
-    if (!source) return;
+    const mappings = s.source.mappings || [];
 
     if (info.sheetName && s.template.sheetName && info.sheetName !== s.template.sheetName) {
       alert(_l('请在 Sheet「%0」中点选单元格', s.template.sheetName), 3);
@@ -193,7 +144,6 @@ export default function ExcelCalcConfigDialog(props) {
     if (!fullRange) fullRange = cellAddr;
 
     // 判重/冲突（按区域相交）
-    const mappings = source.mappings || [];
     const opposite = direction === 'input' ? 'output' : 'input';
     const conflictOpposite = mappings.find(
       m => m.direction === opposite && rangesIntersect(m.mergeRange || m.cell, fullRange),
@@ -212,13 +162,24 @@ export default function ExcelCalcConfigDialog(props) {
       return;
     }
 
-    const conflictSame = mappings.find(
+    const conflictSame = mappings.filter(
       m => m.direction === direction && rangesIntersect(m.mergeRange || m.cell, fullRange),
     );
 
-    if (conflictSame) {
-      alert(_l('单元格 %0 已配置，请在原映射上修改', conflictSame.cell), 3);
-      setPickMode(null);
+    if (conflictSame.length) {
+      // 重复点击已配置单元格：删除该映射并还原为白色（批量拾取保持，可继续点选其他单元格）
+      const sheetName = info.sheetName || s.template.sheetName;
+      if (highlighterRef.current) {
+        conflictSame.forEach(m => highlighterRef.current.untrack(sheetName, m.cell));
+      }
+      highlighterRef.current &&
+        highlighterRef.current
+          .setBackgroundOn(info.range, '#FFFFFF')
+          .catch(e => console.warn('[excelcalc] 还原背景色失败：', e));
+      setSource(prev =>
+        prev ? { ...prev, mappings: prev.mappings.filter(m => !conflictSame.includes(m)) } : prev,
+      );
+      setDirty(true);
       return;
     }
 
@@ -236,54 +197,32 @@ export default function ExcelCalcConfigDialog(props) {
       controlName: '',
       controlType: null,
     };
-    setSources(prev =>
-      prev.map((src, i) => (i === s.activeIndex ? { ...src, mappings: [...src.mappings, mapping] } : src)),
-    );
+    setSource(prev => (prev ? { ...prev, mappings: [...prev.mappings, mapping] } : prev));
     setDirty(true);
-    setPickMode(null);
   }
 
-  /** 兜底：按当前记录 rowId 单独拉取模板记录（getFilterRows 列表中找不到时） */
-  async function loadCurrentRecord(rowId) {
-    try {
-      const res = await worksheetAjax.getRowByID({ worksheetId, rowId });
-      const controls = (res && (res.receiveControls || res.row)) || [];
-      const title = controls.find(c => c.controlId === TEMPLATE_TITLE_CONTROL_ID);
-      const files = controls.find(c => c.controlId === TEMPLATE_ATTACHMENT_CONTROL_ID);
-      const file = files && Array.isArray(files.value) ? files.value[0] : null;
-      const fileId = file && (file.fileID || file.fileId);
-      const fileName = (file && file.name) || '';
-      if (!fileId || !/\.xlsx$/i.test(fileName)) return null;
-      return {
-        rowId,
-        name: title && typeof title.value === 'string' ? title.value : '',
-        fileId,
-        fileName,
-        ext: file && file.ext,
-      };
-    } catch {
-      return null;
-    }
-  }
-
-  /** 挂载当前模板到 Filez（对齐 filez.html 参考实现：worksheetId + rowId 换取 initConfig） */
-  async function mountCurrent(record, sheetName) {
+  /** 挂载当前模板记录到 Filez */
+  async function mountCurrent(rowId, sheetName) {
     setPhase('mounting');
     setErrorMsg('');
     doCleanup();
 
-    // 参考实现：GET /excel/filez/initconfig?worksheetId=&rowId=
-    // docId 即模板记录 rowId，后端按 rowId 自查附件并拼回调下载地址，前端无需传 fileId/downloadUrl；
-    // userId/displayName/email 无实际作用（后端用 defaultUser 兜底），不传
+    // GET /excel/filez/initconfig?appId=&worksheetId=&rowId=&mode=template
+    // docId 即模板记录 rowId，回调 URL 携带 worksheetId 上下文
     const { initConfig } = await excelCalcApi.getFilezInitConfig({
+      appId,
       worksheetId,
-      rowId: record.rowId,
+      rowId,
+      mode: 'template',
     });
 
-    // 参考实现的响应校验：data.initConfig 必须存在且含 token
     if (!initConfig || !initConfig.token) {
       throw new Error(_l('initConfig 签发失败：返回数据缺少 token'));
     }
+
+    // 「模板附件」展示 Filez 中台的文档名 = 后端解析的附件名（initConfig.meta.name）
+    const docName = (initConfig.meta && initConfig.meta.name) || '';
+    setTemplate(prev => (prev ? { ...prev, name: docName, fileName: docName } : prev));
 
     const app = await mountTemplate(`#${CONTAINER_ID}`, initConfig);
     appRef.current = app;
@@ -296,7 +235,7 @@ export default function ExcelCalcConfigDialog(props) {
       setSheets([{ name: sheetName }]);
     }
 
-    // 未恢复上次选择的 sheet 时，默认选中打开文档时的第一个工作表（文档默认停在第一个 sheet）
+    // 未恢复已保存的 sheet 时，默认选中打开文档时的第一个工作表
     if (!sheetName) {
       const defaultSheet = sheetList.find(s => s && s.name);
       if (defaultSheet) {
@@ -305,77 +244,66 @@ export default function ExcelCalcConfigDialog(props) {
     }
 
     listenersRef.current = [
-      // 事件名必须在 SDK 加载完成后解析（getEvents 内部读 IDocs.Event 枚举）
       ...addListener(app, getEvents().SelectionChange, handleSelectionChange),
       ...addListener(app, getEvents().SessionExpire, handleSessionExpire),
     ];
     setPhase('ready');
   }
 
-  function replayHighlights(sourceList, sheetName) {
-    sourceList.forEach(source => {
-      (source.mappings || []).forEach(m => {
-        const color = m.direction === 'input' ? COLOR_INPUT : COLOR_OUTPUT;
-        highlighterRef.current && highlighterRef.current.applyForAddress(sheetName, m.cell, color);
-      });
+  function replayHighlights(mappings, sheetName) {
+    (mappings || []).forEach(m => {
+      const color = m.direction === 'input' ? COLOR_INPUT : COLOR_OUTPUT;
+      highlighterRef.current && highlighterRef.current.applyForAddress(sheetName, m.cell, color);
     });
   }
 
-  /** 弹框初始化：读配置（失败不阻断）→ 拉模板记录 → 恢复状态 → 挂载 Filez → 重放高亮 */
+  /** 弹框初始化：配对解析 → 读配置 → 恢复状态 → 挂载 Filez → 重放高亮 */
   async function init() {
     setPhase('loading');
     setErrorMsg('');
     try {
-      // GET /excel/template-config：返回 TemplateConfigResponse，配置正文在 configJson 字符串中。
-      // 它只用于恢复已保存的映射配置，读取失败不应阻断 Filez 中台渲染，降级为无配置继续
+      if (!recordId) {
+        setPhase('error');
+        setErrorMsg(_l('请从模板表记录详情打开配置'));
+        return;
+      }
+
+      // 数据表关联存于 configJson（数据选择器选择）；未选择时不拉字段，映射待选表后配置
       let config = null;
 
       try {
-        const resp = await excelCalcApi.getTemplateConfig({ appId, templateRowId: recordId || '' });
+        const resp = await excelCalcApi.getTemplateConfig({ appId, worksheetId, rowId: recordId });
         config = resp && resp.exists && resp.configJson ? safeParse(resp.configJson) : null;
       } catch (e) {
         console.warn('[excelcalc] 读取模板配置失败，跳过配置恢复：', e && e.message);
       }
 
-      const records = await loadTemplateRecords();
-      if (!records.length) {
-        setTemplateRecords([]);
-        setPhase('empty');
-        setErrorMsg(_l('暂无模板附件'));
-        return;
+      const restored = restoreFromConfig(config);
+      // name/fileName 在 mountCurrent 中从 initConfig.meta.name（Filez 文档名）回填
+      setTemplate({
+        rowId: recordId,
+        name: '',
+        fileName: '',
+        sheetName: (restored && restored.sheetName) || '',
+      });
+
+      const nextSource = {
+        dataAppId: (restored && restored.dataAppId) || '',
+        dataAppName: (restored && restored.dataAppName) || '',
+        worksheetId: (restored && restored.worksheetId) || '',
+        worksheetName: (restored && restored.worksheetName) || '',
+        controls: [],
+        mappings: (restored && restored.mappings) || [],
+      };
+      setSource(nextSource);
+      if (nextSource.worksheetId) {
+        ensureControls(nextSource);
       }
 
-      setTemplateRecords(records);
-      const restored = restoreFromConfig(config, records);
-      // 模板选择优先级：当前记录的附件（按钮从 EXCEL模板 表记录详情打开）> 已保存配置中的模板 > 列表第一条
-      let initial = null;
-
-      if (recordId) {
-        initial = records.find(r => r.rowId === recordId) || (await loadCurrentRecord(recordId));
-      }
-
-      if (!initial) {
-        initial = (restored && records.find(r => r.rowId === restored.template.rowId)) || records[0];
-      }
-
-      const sheetName = restored && restored.template.rowId === initial.rowId ? restored.template.sheetName : '';
-      const restoredSources = restored && restored.template.rowId === initial.rowId ? restored.sources : [];
-
-      if (restored) {
-        setTemplate(restored.template);
-        setSources(restoredSources);
-        if (restoredSources.length) {
-          ensureControls(restoredSources[0], 0);
-        }
-      } else {
-        setTemplate({ ...initial, sheetName: '' });
-        setSources([]);
-      }
-
-      await mountCurrent(initial, sheetName);
+      await mountCurrent(recordId, (restored && restored.sheetName) || '');
       // 重放已有映射的高亮
-      if (restoredSources.length && sheetName) {
-        replayHighlights(restoredSources, sheetName);
+      if (nextSource.mappings.length && restored && restored.sheetName) {
+        replayHighlights(nextSource.mappings, restored.sheetName);
       }
     } catch (e) {
       setPhase('error');
@@ -386,7 +314,7 @@ export default function ExcelCalcConfigDialog(props) {
 
   // 每次渲染提交后同步状态，供 Filez 事件回调读取（须先于业务 effect 声明）
   useEffect(() => {
-    stateRef.current = { phase, template, sources, activeIndex, pickMode, sheets, fileHash };
+    stateRef.current = { phase, template, source, pickMode, sheets };
   });
 
   useEffect(() => {
@@ -405,13 +333,54 @@ export default function ExcelCalcConfigDialog(props) {
       highlighterRef.current.restoreAll();
     }
 
-    setSources(prev => prev.map(s => ({ ...s, mappings: [] })));
+    setSource(prev => (prev ? { ...prev, mappings: [] } : prev));
     setDirty(true);
+  }
+
+  /** 进入拾取模式：未选择数据表时拦截（字段列表尚未加载） */
+  function handleStartPick(direction) {
+    if (!source || !source.worksheetId) {
+      alert(_l('请先在数据选择器中选择数据表'), 3);
+      return;
+    }
+    setPickMode(direction);
+  }
+
+  /** 数据选择器确认：切换数据表清空已有映射并重拉字段列表 */
+  function handlePickDataWorksheet(nextAppId, nextWorksheetId, nextWorksheetName, nextAppName) {
+    if (!nextWorksheetId || (source && source.worksheetId === nextWorksheetId)) return;
+
+    const apply = () => {
+      if (highlighterRef.current) {
+        highlighterRef.current.restoreAll();
+      }
+      const nextSource = {
+        dataAppId: nextAppId || '',
+        dataAppName: nextAppName || '',
+        worksheetId: nextWorksheetId,
+        worksheetName: nextWorksheetName || nextWorksheetId,
+        controls: [],
+        mappings: [],
+      };
+      setSource(nextSource);
+      setDirty(true);
+      ensureControls(nextSource);
+    };
+
+    if (((source && source.mappings) || []).length) {
+      Dialog.confirm({
+        title: _l('切换数据表'),
+        description: _l('切换数据表将清空已配置的映射，确定继续？'),
+        onOk: apply,
+      });
+    } else {
+      apply();
+    }
   }
 
   function handlePickSheet(sheetName) {
     if (!template || template.sheetName === sheetName) return;
-    const hasMappings = sources.some(s => (s.mappings || []).length);
+    const hasMappings = (source && source.mappings || []).length > 0;
 
     const doSwitch = () => {
       setTemplate(prev => ({ ...prev, sheetName }));
@@ -424,7 +393,7 @@ export default function ExcelCalcConfigDialog(props) {
     if (hasMappings) {
       Dialog.confirm({
         title: _l('切换 Sheet'),
-        description: _l('切换 Sheet 将清空所有数据表的映射配置，确定继续？'),
+        description: _l('切换 Sheet 将清空所有映射配置，确定继续？'),
         onOk: () => {
           resetMappings();
           doSwitch();
@@ -435,40 +404,7 @@ export default function ExcelCalcConfigDialog(props) {
     }
   }
 
-  /** 仅支持配置一个数据表：已有数据源时，重新选择将替换它（有映射时先确认清空） */
-  function handleAddSource(source) {
-    const prev = sources[0];
-
-    const apply = () => {
-      // 移除旧数据源映射的高亮
-      if (prev && highlighterRef.current) {
-        (prev.mappings || []).forEach(m => highlighterRef.current.restore(template.sheetName, m.cell));
-      }
-      setSources([source]);
-      setActiveIndex(0);
-      ensureControls(source, 0);
-      setDirty(true);
-    };
-
-    if (prev && (prev.mappings || []).length) {
-      Dialog.confirm({
-        title: _l('更换数据表'),
-        description: _l('更换数据表将清空「%0」的映射配置，确定继续？', prev.worksheetName),
-        onOk: apply,
-      });
-    } else {
-      apply();
-    }
-  }
-
-  function handleSwitchSource(index) {
-    setActiveIndex(index);
-    const source = sources[index];
-    if (source) ensureControls(source, index);
-  }
-
   function handleChangeField(mappingId, control) {
-    const source = sources[activeIndex];
     if (!source || !control) return;
     const duplicated = source.mappings.find(m => m.id !== mappingId && m.controlId === control.controlId);
 
@@ -477,107 +413,87 @@ export default function ExcelCalcConfigDialog(props) {
       return;
     }
 
-    setSources(prev =>
-      prev.map((s, i) =>
-        i === activeIndex
-          ? {
-              ...s,
-              mappings: s.mappings.map(m =>
-                m.id === mappingId
-                  ? { ...m, controlId: control.controlId, controlName: control.controlName, controlType: control.type }
-                  : m,
-              ),
-            }
-          : s,
-      ),
+    setSource(prev =>
+      prev
+        ? {
+            ...prev,
+            mappings: prev.mappings.map(m =>
+              m.id === mappingId
+                ? { ...m, controlId: control.controlId, controlName: control.controlName, controlType: control.type }
+                : m,
+            ),
+          }
+        : prev,
     );
     setDirty(true);
   }
 
   function handleRemoveMapping(mappingId) {
-    const source = sources[activeIndex];
     const mapping = source && source.mappings.find(m => m.id === mappingId);
 
     if (mapping && highlighterRef.current) {
       highlighterRef.current.restore(template.sheetName, mapping.cell);
     }
 
-    setSources(prev =>
-      prev.map((s, i) => (i === activeIndex ? { ...s, mappings: s.mappings.filter(m => m.id !== mappingId) } : s)),
+    setSource(prev =>
+      prev ? { ...prev, mappings: prev.mappings.filter(m => m.id !== mappingId) } : prev,
     );
     setDirty(true);
   }
 
-  /* ==================== 草稿 / 发布 ==================== */
+  /* ==================== 保存 ==================== */
 
   function buildConfig() {
-    const t = template || {};
     return {
       version: CONFIG_VERSION,
-      appId,
-      appName: '',
-      template: {
-        worksheetId,
-        rowId: t.rowId || '',
-        fileId: t.fileId || '',
-        fileName: t.fileName || t.name || '',
-        fileHash: fileHash || '',
-        sheetName: t.sheetName || '',
-      },
-      data: sources.map(s => ({
-        appId: s.appId || appId,
-        worksheetId: s.worksheetId,
-        worksheetName: s.worksheetName,
-        appName: s.appName || '',
-        mappings: (s.mappings || []).map(m => ({
-          cell: m.cell,
-          mergeRange: m.mergeRange || null,
-          direction: m.direction,
-          fieldName: m.controlName,
-          controlId: m.controlId || null,
-          controlType: m.controlType || null,
-          formula: null,
-          deps: null,
-        })),
+      sheetName: (template && template.sheetName) || '',
+      // 数据表关联（数据选择器选择，可跨应用）
+      dataAppId: (source && source.dataAppId) || '',
+      dataWorksheetId: (source && source.worksheetId) || '',
+      dataWorksheetName: (source && source.worksheetName) || null,
+      dataAppName: (source && source.dataAppName) || null,
+      mappings: ((source && source.mappings) || []).map(m => ({
+        cell: m.cell,
+        mergeRange: m.mergeRange || null,
+        direction: m.direction,
+        // 输入/输出映射都必须绑定字段：输入按记录值回填单元格，输出用于计算回填
+        fieldName: m.controlName || null,
+        controlId: m.controlId || null,
+        controlType: m.controlType || null,
+        formula: null,
+        deps: null,
       })),
     };
   }
 
   function validateConfig() {
-    if (!template || !template.rowId) return _l('请选择模板附件');
+    if (!template || !template.rowId) return _l('模板记录缺失，请从模板表记录详情打开');
     if (!template.sheetName) return _l('请选择 Sheet');
-    if (!sources.length) return _l('请至少添加一个数据表');
-    for (const s of sources) {
-      if (!(s.mappings || []).length) {
-        return _l('「%0」尚未配置任何映射', s.worksheetName);
-      }
+    if (!source || !source.worksheetId) return _l('请先在数据选择器中选择数据表');
+    if (!(source.mappings || []).length) {
+      return _l('尚未配置任何映射');
+    }
 
-      const unbound = (s.mappings || []).find(m => !m.controlId);
-
-      if (unbound) {
-        return _l('「%0」中单元格 %1 尚未绑定字段', s.worksheetName, unbound.cell);
-      }
+    // 输入/输出映射都必须绑定明道云字段：输入用于打开时按记录值回填，输出用于计算回填
+    const unbound = source.mappings.find(m => !m.controlId);
+    if (unbound) {
+      return _l('%0单元格 %1 尚未绑定字段', unbound.direction === 'input' ? _l('输入') : _l('输出'), unbound.cell);
     }
 
     return '';
   }
 
-  /**
-   * 组装后端 TemplateConfigRequest（POST /excel/template-config，upsert）。
-   * 配置正文存于 configJson 字符串；后端暂无草稿/发布区分，两者走同一保存接口。
-   */
+  /** 组装保存参数（POST /excel/template-config）：配置覆盖写回当前模板记录的 configJson 字段 */
   function buildSaveArgs() {
-    const config = buildConfig();
     return {
       appId,
-      templateWorksheetId: worksheetId,
-      templateRowId: (template && template.rowId) || '',
-      templateName: (template && (template.name || template.fileName)) || '',
-      configJson: JSON.stringify(config),
+      worksheetId,
+      rowId: (template && template.rowId) || recordId || '',
+      configJson: JSON.stringify(buildConfig()),
     };
   }
 
-  async function handleSaveDraft() {
+  async function handleSave() {
     const invalid = validateConfig();
 
     if (invalid) {
@@ -589,30 +505,9 @@ export default function ExcelCalcConfigDialog(props) {
     try {
       await excelCalcApi.saveTemplateConfig(buildSaveArgs());
       setDirty(false);
-      alert(_l('草稿已保存'), 1);
+      alert(_l('配置已保存，数据变更时将按模板公式自动计算'), 1);
     } catch (e) {
-      alert(e.message || _l('保存草稿失败'), 2);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handlePublish() {
-    const invalid = validateConfig();
-
-    if (invalid) {
-      alert(invalid, 3);
-      return;
-    }
-
-    setSaving(true);
-    try {
-      // 后端目前仅提供单个 upsert 保存接口（无独立发布/建字段流程），发布与草稿等价
-      await excelCalcApi.saveTemplateConfig(buildSaveArgs());
-      setDirty(false);
-      alert(_l('配置已发布，数据变更时将按模板公式自动计算'), 1);
-    } catch (e) {
-      alert(e.message || _l('发布失败'), 2);
+      alert(e.message || _l('保存失败'), 2);
     } finally {
       setSaving(false);
     }
@@ -635,7 +530,7 @@ export default function ExcelCalcConfigDialog(props) {
 
   const directionTypes = pickMode === 'output' ? OUTPUT_CONTROL_TYPES : INPUT_CONTROL_TYPES;
   const filteredControls =
-    activeSource && activeSource.controls ? activeSource.controls.filter(c => directionTypes.includes(c.type)) : [];
+    source && source.controls ? source.controls.filter(c => directionTypes.includes(c.type)) : [];
 
   return (
     <Dialog
@@ -662,7 +557,6 @@ export default function ExcelCalcConfigDialog(props) {
                 <div className="excelCalcEmptyState">
                   <i className="icon-file excelCalcEmptyIcon" />
                   <div className="excelCalcEmptyText">{errorMsg || _l('暂无模板附件')}</div>
-                  <div className="excelCalcEmptyTip">{_l('请在 EXCEL模板 表中上传 .xlsx 模板附件')}</div>
                 </div>
               ) : phase === 'error' ? (
                 <div className="excelCalcEmptyState">
@@ -680,40 +574,35 @@ export default function ExcelCalcConfigDialog(props) {
         </div>
         <div className="excelCalcPanel">
           <ScrollView className="excelCalcPanelScroll">
-            <TemplatePicker
-              sheets={sheets}
-              template={template}
-              disabled={isBusy}
-              onPickSheet={handlePickSheet}
-            />
-            <DataSelector
-              projectId={projectId}
-              sources={sources}
-              activeIndex={activeIndex}
-              disabled={isBusy || !template || !template.sheetName}
-              onAddSource={handleAddSource}
-              onSwitchSource={handleSwitchSource}
-            />
-            {activeSource && (
+            <TemplatePicker sheets={sheets} template={template} disabled={isBusy} onPickSheet={handlePickSheet} />
+            {source && (
               <React.Fragment>
+                <DataPicker
+                  dataAppId={source.dataAppId}
+                  dataWorksheetId={source.worksheetId}
+                  dataWorksheetName={source.worksheetName}
+                  dataAppName={source.dataAppName}
+                  disabled={isBusy}
+                  onPick={handlePickDataWorksheet}
+                />
                 <MappingPanel
                   direction="input"
-                  mappings={activeSource.mappings.filter(m => m.direction === 'input')}
+                  mappings={source.mappings.filter(m => m.direction === 'input')}
                   controls={filteredControls}
                   pickMode={pickMode}
                   disabled={isBusy}
-                  onStartPick={setPickMode}
+                  onStartPick={handleStartPick}
                   onCancelPick={() => setPickMode(null)}
                   onChangeField={handleChangeField}
                   onRemove={handleRemoveMapping}
                 />
                 <MappingPanel
                   direction="output"
-                  mappings={activeSource.mappings.filter(m => m.direction === 'output')}
+                  mappings={source.mappings.filter(m => m.direction === 'output')}
                   controls={filteredControls}
                   pickMode={pickMode}
                   disabled={isBusy}
-                  onStartPick={setPickMode}
+                  onStartPick={handleStartPick}
                   onCancelPick={() => setPickMode(null)}
                   onChangeField={handleChangeField}
                   onRemove={handleRemoveMapping}
@@ -722,11 +611,8 @@ export default function ExcelCalcConfigDialog(props) {
             )}
           </ScrollView>
           <div className="excelCalcFooter">
-            <Button disabled={isBusy} onClick={handleSaveDraft}>
-              {_l('保存草稿')}
-            </Button>
-            <Button type="primary" disabled={isBusy} onClick={handlePublish}>
-              {_l('发布配置')}
+            <Button type="primary" disabled={isBusy} onClick={handleSave}>
+              {_l('保存配置')}
             </Button>
           </div>
         </div>
@@ -740,6 +626,5 @@ ExcelCalcConfigDialog.propTypes = {
   worksheetId: PropTypes.string,
   recordId: PropTypes.string,
   appId: PropTypes.string,
-  projectId: PropTypes.string,
   onClose: PropTypes.func,
 };

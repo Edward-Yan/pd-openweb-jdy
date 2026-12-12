@@ -65,109 +65,111 @@ function request(method, path, args, options = {}) {
 
 const excelCalcApi = {
   /**
-   * 模板配置读取：GET /excel/template-config
-   * （后端 ExcelConfigController#getTemplateConfig；templateRowId 可为空，仅按 appId 定位）
-   * @param {object} args { appId, templateRowId? }
-   * @returns {Promise<{exists: boolean, configRowId: string|null, appId: string, appName: string,
-   *   templateWorksheetId: string, templateRowId: string, templateName: string,
-   *   calculationTableId: string, configJson: string|null}>}
-   *   exists=false 表示尚未配置；configJson 为完整配置 JSON 字符串，前端自行 JSON.parse
+   * 模板配置读取（PAGS 新架构）：GET /excel/template-config
+   * 读取模板记录上的 configJson 隐藏字段；未配置时 exists=false。
+   * @param {object} args { appId, worksheetId, rowId }
+   * @returns {Promise<{exists: boolean, appId: string, worksheetId: string, rowId: string,
+   *   configJson: string|null}>} configJson 为 TemplateConfigJson v1 schema 字符串
    */
   getTemplateConfig(args, options = {}) {
     return request('GET', '/template-config', args, options);
   },
 
   /**
-   * 模板配置保存（upsert：已有记录则更新，无则新增）：POST /excel/template-config
-   * （后端 ExcelConfigController#saveTemplateConfig，body 为 TemplateConfigRequest）
-   * @param {object} args { appId, templateWorksheetId, templateRowId, configJson,
-   *   appName?, templateName?, calculationTableId? }
-   * @returns {Promise<object>} TemplateConfigResponse（结构同 getTemplateConfig）
+   * 模板配置保存（PAGS 新架构）：POST /excel/template-config
+   * 校验 schema（含数据表关联 dataAppId/dataWorksheetId）后，覆盖写回当前模板记录的 configJson 字段。
+   * @param {object} args { appId, worksheetId, rowId, configJson }
+   * @returns {Promise<{exists: true, appId, worksheetId, rowId, configJson}>}
    */
   saveTemplateConfig(args, options = {}) {
     return request('POST', '/template-config', args, options);
   },
 
   /**
-   * 应用登记的模板表查询：GET /excel/template-tables?appId=
+   * 应用配置查询（PAGS 新架构）：GET /excel/app-config
+   * 后端按 appId（去连字符归一化）读应用配置表，返回按钮分流与配对信息；
+   * 未登记/配置非法时后端报错，前端据此降级为不注入按钮。
    * @param {object} args { appId }
-   * @returns {Promise<object>} AppTemplateTablesResponse
+   * @returns {Promise<{appId: string, config: Array<{
+   *   worksheetId: string, worksheetName?: string, opType: 'excel'|'template',
+   *   templateWorksheetId?: string }>}>}
    */
-  listTemplateTables(args, options = {}) {
-    return request('GET', '/template-tables', args, options);
+  getExcelAppConfig(args, options = {}) {
+    return request('GET', '/app-config', args, options);
   },
 
   /**
-   * 触发计算并回填：POST /excel/calculate（body: CalculateRequest）
-   * @param {object} args { appId, dryRun? }
-   * @returns {Promise<object>} CalculationResult
-   */
-  calculate(args, options = {}) {
-    return request('POST', '/calculate', args, options);
-  },
-
-  /**
-   * 单行计算并回填：POST /excel/calculate/row（body: CalculateRowRequest）
-   * 已配置的计算表保存行记录后调用，后端按模板公式重算输出列并直接回填该行；
-   * 未配置的表后端静默跳过（worksheetsProcessed=0），前端无需预判。
-   * appId 可省略：只传 worksheetId 时后端按执行应用配置表反查。
-   * @param {object} args { worksheetId, rowId, appId?, dryRun? }
-   * @returns {Promise<{appId: string, templateFile: string, dryRun: boolean,
-   *   worksheetsProcessed: number, rowsProcessed: number, rowsUpdated: number,
-   *   rowsFailed: number, details: Array}>}
-   */
-  calculateRow(args, options = {}) {
-    return request('POST', '/calculate/row', args, options);
-  },
-
-  /**
-   * Filez initConfig 签发：GET /excel/filez/initconfig
-   * （后端 FilezController：@RequestMapping("/excel/filez") + @GetMapping("/initconfig")）
-   * @param {object} args { worksheetId, rowId }
-   *   docId 即模板记录 rowId，后端按 rowId 自查附件并拼回调下载地址；
-   *   userId/displayName/email 无实际作用（后端 defaultUser 兜底），不传
+   * Filez initConfig 签发（PAGS 新架构）：GET /excel/filez/initconfig
+   * 回调 URL 携带 worksheetId 上下文：/excel/filez/{worksheetId}/{rowId}/content
+   * @param {object} args { appId, worksheetId, rowId, mode? }
+   *   mode=template（默认，模板表记录编辑）/ fill（数据表记录填写，无附件时回退关联模板附件）
    * @returns {Promise<{initConfig: object}>} initConfig 含 token/documentServerAddr/repoConfig/meta 等
    */
   getFilezInitConfig(args, options = {}) {
     return request('GET', '/filez/initconfig', args, options);
   },
+
+  /**
+   * 绑定模板记录：POST /excel/filez/bind-template
+   * 将数据记录的关联字段指向所选模板记录（FillDataDialog 模板下拉兜底时调用）。
+   * @param {object} args { appId, worksheetId, rowId, templateRowId, templateWorksheetId? }
+   *   templateWorksheetId：所选模板记录所在表（可选，用于精确匹配关联字段）
+   * @returns {Promise<{bound: true}>}
+   */
+  bindFilezTemplate(args, options = {}) {
+    return request('POST', '/filez/bind-template', args, options);
+  },
+
+  /**
+   * 数据记录的模板关联上下文：GET /excel/filez/template-context
+   * FillDataDialog 模板下拉兜底时确定「在哪个应用查哪张模板表的记录」。
+   * @param {object} args { appId, worksheetId, rowId }
+   * @returns {Promise<{templateWorksheetId: string, templateAppId: string, sid: string|null}>}
+   */
+  getTemplateContext(args, options = {}) {
+    return request('GET', '/filez/template-context', args, options);
+  },
 };
 
 export default excelCalcApi;
 
+export { BASE };
+
 /**
- * 行保存成功后触发单行计算回填（供 worksheetAjax.updateWorksheetRow 在保存成功后调用）。
- *
- * fire-and-forget：不阻塞、不影响保存流程的返回值；
- * 后端对未配置为计算表的 worksheetId 静默跳过（worksheetsProcessed=0），无副作用；
- * 计算失败（接口异常或 rowsFailed>0）时 toast 提醒——数据本身已保存成功，仅输出列未同步。
- * 计算结果由后端直接写库，当前打开的网格/表单不会自动刷新。
- * @param {object} args updateWorksheetRow 的入参（用到 worksheetId / rowId）
- * @param {Promise} savePromise 保存接口的 Promise（仅在 resolve 后触发计算）
+ * 应用配置缓存（PAGS 新架构）：进入应用时预加载一次（WorkSheet 挂载），记录详情打开时
+ * 命中缓存不再发请求。缓存 key 为 recordbase.appId 原值；读取失败/未登记缓存为 null，
+ * 避免重复请求。
  */
-export function triggerRowCalculate(args, savePromise) {
-  if (!args || !args.worksheetId || !args.rowId) return;
+const excelAppConfigCache = new Map(); // appId -> AppMetaConfig | null
+const excelAppConfigPromises = new Map(); // appId -> Promise
 
-  Promise.resolve(savePromise)
-    .then(() => {
-      return excelCalcApi
-        .calculateRow({ worksheetId: args.worksheetId, rowId: args.rowId })
-        .then(res => {
-          const detail = res && res.details && res.details[0] && res.details[0].rows && res.details[0].rows[0];
-          const error = detail && detail.error;
+/**
+ * 预加载应用配置（幂等：同 appId 只发一次请求）。
+ * @param {string} appId recordbase.appId（原值，不做归一化——后端负责归一化）
+ * @returns {Promise<{appId: string, config: Array}|null>} 失败/未登记返回 null
+ */
+export function preloadExcelAppConfig(appId) {
+  if (!appId) return Promise.resolve(null);
+  if (excelAppConfigPromises.has(appId)) {
+    return excelAppConfigPromises.get(appId);
+  }
 
-          if ((res && res.rowsFailed > 0) || error) {
-            alert(_l('数据已保存，但同步计算输出失败：%0', error || _l('请检查模板计算配置')), 2);
-          }
-        })
-        .catch(err => {
-          console.warn('[excelcalc] 单行计算同步失败', args.worksheetId, args.rowId, err);
-          alert(_l('数据已保存，但同步计算输出失败：%0', (err && err.message) || _l('请稍后重试')), 2);
-        });
+  const promise = excelCalcApi
+    .getExcelAppConfig({ appId })
+    .then(res => {
+      excelAppConfigCache.set(appId, res || null);
+      return res || null;
     })
-    .catch(() => {
-      // 保存本身失败：静默放弃，不追加计算相关提示
+    .catch(err => {
+      console.warn('[excelcalc] 应用配置读取失败', appId, err);
+      excelAppConfigCache.set(appId, null);
+      return null;
     });
+  excelAppConfigPromises.set(appId, promise);
+  return promise;
 }
 
-export { BASE };
+/** 同步读取已缓存的应用配置；未加载/加载失败返回 null。 */
+export function getCachedExcelAppConfig(appId) {
+  return (appId && excelAppConfigCache.get(appId)) || null;
+}

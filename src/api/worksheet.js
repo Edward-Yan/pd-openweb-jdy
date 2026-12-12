@@ -1,5 +1,3 @@
-import { triggerRowCalculate } from 'src/api/excelCalc';
-
 export default {
   /**
    * 获取视图权限
@@ -581,10 +579,7 @@ export default {
    * @returns {Promise<Boolean, ErrorModel>}
    **/
   updateWorksheetRow: function (args, options = {}) {
-    const promise = mdyAPI('Worksheet', 'UpdateWorksheetRow', args, options);
-    // 自定义 EXCEL 计算：保存成功后触发单行计算回填（未配置的表后端静默跳过）
-    triggerRowCalculate(args, promise);
-    return promise;
+    return mdyAPI('Worksheet', 'UpdateWorksheetRow', args, options);
   },
   /**
    * 验证字段唯一性

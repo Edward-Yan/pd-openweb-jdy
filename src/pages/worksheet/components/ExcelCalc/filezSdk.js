@@ -6,7 +6,8 @@
  * - 事件（V8.3 起为枚举）：`IDocs.Event.SelectionChange / ContentChange / FileOpen / FileStatus`、`Sheet.Event.SheetActivate`；
  *   V8.2 及以下为字符串（'Excel.Event.SheetActivate'）。部署版本为 v8.3.1.0，统一用枚举。
  * - 同一事件仅支持绑定一个回调。
- * - Range 常用方法：setValue(s)/getValue(s)/setBackground/getBackground/getMergedRanges/activate；
+ * - Range 常用方法：setValue(s)/getValue(s)/getShowValue(s)/setBackground/getBackground/getMergedRanges/activate；
+ *   getValue 返回公式原文，getShowValue 才返回公式计算后的显示值（sdk.js 源码确认，bShowValue 开关）；
  *   无公式读取 API；getAddress 未在该版本出现 → 地址由 excelAddress.js 本地计算。
  * - 无 destroy/unmount API → 清理 = removeListener 全部监听 + 清空容器。
  */
@@ -60,18 +61,12 @@ export async function loadSdk() {
     document.head.appendChild(script);
   }
 
-  return new Promise((resolve, reject) => {
-    const startedAt = Date.now();
+  // 不设加载超时：SDK 未就绪时持续轮询等待（文档中台响应慢时不中断加载，由调用方的 mount 超时兜底）
+  return new Promise(resolve => {
     const timer = setInterval(() => {
       if (window.ZOfficeSDK && typeof window.ZOfficeSDK.mount === 'function') {
         clearInterval(timer);
         resolve(window.ZOfficeSDK);
-        return;
-      }
-
-      if (Date.now() - startedAt > FILEZ.loadTimeout) {
-        clearInterval(timer);
-        reject(new Error(_l('Filez SDK 加载超时，请检查文档中台服务是否可用')));
       }
     }, LOAD_POLL_INTERVAL);
   });
@@ -173,23 +168,22 @@ export async function mountTemplate(selector, initConfig) {
       : initConfig.repoConfig,
   };
 
-  // SDK.mount 第一个参数必须是 initConfig 对象
-  const app = await Promise.race([
-    SDK.mount(cleanConfig, selector),
-    new Promise((_, rej) =>
-      setTimeout(() => rej(new Error(_l('SDK.mount 超时，请检查浏览器 Network 面板中 iframe 请求'))), 60000),
-    ),
-  ]);
+  // 不设 mount/ready 超时：文档中台响应慢时持续等待，不中断打开流程
+  const app = await SDK.mount(cleanConfig, selector);
 
-  const ok = await Promise.race([
-    app.ready(),
-    new Promise((_, rej) =>
-      setTimeout(() => rej(new Error(_l('Filez 文档 ready() 超时，请检查浏览器 Network 面板中 iframe 请求'))), 60000),
-    ),
-  ]);
+  const ok = await app.ready();
 
   if (ok === false) {
     throw new Error(_l('模板文档打开失败，请稍后重试'));
+  }
+
+  // 兜底：确保 SDK 创建的 iframe 撑满容器（不依赖外部 less 的 iframe 规则命中）
+  if (container) {
+    const iframe = container.querySelector('iframe');
+
+    if (iframe) {
+      Object.assign(iframe.style, { width: '100%', height: '100%', border: '0', display: 'block' });
+    }
   }
 
   // 必须在注册事件监听前打补丁（见 patchWorkbookDispatch 注释）
@@ -283,25 +277,128 @@ export function normalizeRange(range) {
   return { range, sheetName, row, column, endRow, endColumn, mergeRange };
 }
 
-/** 在工作表上按 A1 地址解析 Range：优先 getRange（未列入官方文档，PoC 校验），降级 getCell 取锚点 */
+/**
+ * 在工作表上按 A1 地址解析 Range。
+ * 部署版 sdk.js 中 Sheet.getRange 的签名为 (startRow, startColumn, endRow, endColumn)——数字、
+ * 1 基数（与 SelectionChange 事件 detail 的 sr/sc 同基数，见 patchWorkbookDispatch 内
+ * getSheetByName(...).getRange(sr, sc, er, ec) 的 SDK 内部调用），不支持 A1 字符串入参。
+ */
 export function resolveRange(sheet, a1) {
+  const anchor = parseA1(String(a1 || '').split(':')[0]);
+  if (!anchor || !sheet) return null;
+
   try {
-    if (sheet && typeof sheet.getRange === 'function') {
-      const r = sheet.getRange(a1);
+    if (typeof sheet.getRange === 'function') {
+      const r = sheet.getRange(anchor.row, anchor.col, anchor.row, anchor.col);
       if (r) return r;
     }
 
-    const anchor = parseA1(String(a1 || '').split(':')[0]);
-
-    if (anchor && sheet) {
-      if (typeof sheet.getCells === 'function') return sheet.getCells(anchor.row, anchor.col, anchor.row, anchor.col);
-      if (typeof sheet.getCell === 'function') return sheet.getCell(anchor.row, anchor.col);
-    }
+    if (typeof sheet.getCells === 'function') return sheet.getCells(anchor.row, anchor.col, anchor.row, anchor.col);
+    if (typeof sheet.getCell === 'function') return sheet.getCell(anchor.row, anchor.col);
   } catch {
     // ignore
   }
 
   return null;
+}
+
+/** 宽松解析 getValue 返回形态：原始值 / {value} / {values:[[v]]} / [[v]] / {text} */
+function unwrapCellValue(raw) {
+  if (raw == null) return null;
+  if (typeof raw !== 'object') return raw;
+  if (Array.isArray(raw)) {
+    const first = raw[0];
+    return unwrapCellValue(Array.isArray(first) ? first[0] : first);
+  }
+
+  if ('value' in raw) return unwrapCellValue(raw.value);
+  if ('values' in raw) return unwrapCellValue(raw.values);
+  if ('text' in raw) return unwrapCellValue(raw.text);
+  return null;
+}
+
+/**
+ * 解析单元格 Range（含查表兜底）。
+ * 配置弹框挂载时会调 getSheets 预热缓存，填写弹框不调 → findSheet 两路都落空时
+ * 拉一次工作表列表填充缓存并重查，仍未命中按名匹配原始 Sheet 对象
+ * （getSheetByName 对部分 sheetName 误返回 undefined，见 findSheet 注释）。
+ * @returns {Promise<{sheet: Sheet|null, range: Range|null}>}
+ */
+async function resolveCellRange(app, sheetName, a1) {
+  let sheet = await findSheet(app, sheetName);
+  if (!sheet) {
+    const sheets = await getSheets(app);
+    sheet = await findSheet(app, sheetName);
+    if (!sheet && sheets.length) {
+      const hit = sheets.find(s => s.name === sheetName);
+      sheet = (hit && hit.raw) || null;
+    }
+    if (!sheet && sheets.length) {
+      console.warn('[excelcalc] 工作表未找到：', sheetName, '文件实际工作表：', sheets.map(s => s.name));
+    }
+  }
+  return { sheet, range: resolveRange(sheet, a1) };
+}
+/**
+ * 读取单元格当前值（编辑器内存值，未保存的编辑也可读）。
+ * SDK 调用可能挂起，带 5s 超时；失败/超时返回 null（调用方跳过该映射）。
+ * @param {Application} app Filez 应用对象
+ * @param {string} sheetName 工作表名
+ * @param {string} a1 单元格地址（输出映射锚点）
+ * @returns {Promise<*>} 单元格值
+ */
+export async function readCellValue(app, sheetName, a1) {
+  try {
+    const { range } = await resolveCellRange(app, sheetName, a1);
+
+    if (!range || typeof range.getValue !== 'function') {
+      console.warn('[excelcalc] readCellValue：未找到单元格或不支持 getValue', sheetName, a1);
+      return null;
+    }
+
+    // 取公式计算后的显示值：部署版 getValue() 发 bShowValue=false 返回公式原文（如 '=SUM(I4:I11)'），
+    // getShowValue() 才返回计算后的显示值（sdk.js 源码确认）；无 getShowValue 时降级 getValue
+    const readPromise =
+      typeof range.getShowValue === 'function' ? range.getShowValue() : range.getValue();
+    const raw = await Promise.race([
+      Promise.resolve(readPromise),
+      new Promise((_, rej) => setTimeout(() => rej(new Error(`读取单元格 ${a1} 超时`)), 5000)),
+    ]);
+
+    return unwrapCellValue(raw);
+  } catch (e) {
+    console.warn('[excelcalc] 读取单元格值失败：', sheetName, a1, e);
+    return null;
+  }
+}
+
+/**
+ * 写入单元格值（输入映射回填：数据记录字段值 → Excel，未保存即入编辑器内存）。
+ * setValue 可能挂起，带 5s 超时；失败/超时返回 false（调用方跳过该映射，不阻塞打开）。
+ * @param {Application} app Filez 应用对象
+ * @param {string} sheetName 工作表名
+ * @param {string} a1 单元格地址（输入映射锚点）
+ * @param {*} value 写入值（number/string/boolean）
+ * @returns {Promise<boolean>} 是否写入成功
+ */
+export async function writeCellValue(app, sheetName, a1, value) {
+  try {
+    const { range } = await resolveCellRange(app, sheetName, a1);
+
+    if (!range || typeof range.setValue !== 'function') {
+      console.warn('[excelcalc] writeCellValue：未找到单元格或不支持 setValue', sheetName, a1);
+      return false;
+    }
+
+    await Promise.race([
+      Promise.resolve(range.setValue(value)),
+      new Promise((_, rej) => setTimeout(() => rej(new Error(`写入单元格 ${a1} 超时`)), 5000)),
+    ]);
+    return true;
+  } catch (e) {
+    console.warn('[excelcalc] 写入单元格值失败：', sheetName, a1, e);
+    return false;
+  }
 }
 
 /** 列出工作表（Sheet[]，元素含 name）；结构以 PoC 为准 */
@@ -364,35 +461,40 @@ export async function activateSheet(app, sheetName) {
 
 /**
  * 高亮管理器（与 Application 绑定）
- * - applyRange(range, sheetName, a1, color)：拾取时用实时 Range 高亮并记录原背景色
+ * - applyRange(range, sheetName, a1, color)：拾取时用实时 Range 高亮并跟踪
  * - applyForAddress(sheetName, a1, color)：按地址高亮（重放）
- * - restore(sheetName, a1) / restoreAll()：恢复原背景色
+ * - restore(sheetName, a1) / restoreAll()：还原为白色（不还原模板原有底色）
+ * - untrack(sheetName, a1)：从跟踪中移除（删除映射时调用方先用实时 Range 写白色）
  */
 export function createHighlighter(app) {
-  const original = new Map(); // key: `${sheetName}|${a1}` -> prevColor|null
+  // key: `${sheetName}|${a1}` -> Range（拾取时的实时引用，仅用于还原为白色）
+  // 缓存旧 Range 的 setBackground 可能挂起并阻塞 SDK 事件派发链，故所有 SDK 调用均带超时保护
+  const highlighted = new Map();
 
   // 查表走缓存优先的 findSheet（getSheetByName 在部署实例上对部分 sheetName 会误返回 undefined）
   const getSheet = sheetName => findSheet(app, sheetName);
 
-  async function recordOriginal(range, key) {
-    if (original.has(key)) return;
-    try {
-      const prev = typeof range.getBackground === 'function' ? await range.getBackground() : null;
-      original.set(key, prev);
-    } catch {
-      original.set(key, null);
-    }
+  // SDK 调用超时保护：挂起的调用不阻塞后续事件派发
+  function withTimeout(promise, ms = 3000, tag = 'SDK 调用') {
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise((_, rej) => setTimeout(() => rej(new Error(`${tag} 超时(${ms}ms)`)), ms)),
+    ]);
   }
 
   async function setBackground(range, color) {
     if (range && typeof range.setBackground === 'function') {
-      await range.setBackground(color);
+      await withTimeout(range.setBackground(color));
     }
+  }
+
+  function track(range, sheetName, a1) {
+    if (range) highlighted.set(`${sheetName}|${a1}`, range);
   }
 
   async function applyRange(range, sheetName, a1, color) {
     if (!range) return false;
-    await recordOriginal(range, `${sheetName}|${a1}`);
+    track(range, sheetName, a1);
     await setBackground(range, color);
     return true;
   }
@@ -401,31 +503,47 @@ export function createHighlighter(app) {
     const sheet = await getSheet(sheetName);
     const range = resolveRange(sheet, a1);
     if (!range) return false;
-    await recordOriginal(range, `${sheetName}|${a1}`);
+    track(range, sheetName, a1);
     await setBackground(range, color);
     return true;
   }
 
+  /** 从跟踪中移除（删除映射时调用方先用实时 Range 写白色）。 */
+  function untrack(sheetName, a1) {
+    highlighted.delete(`${sheetName}|${a1}`);
+  }
+
+  /** 用调用方传入的实时 Range 写背景色（超时保护）。 */
+  function setBackgroundOn(range, color) {
+    return setBackground(range, color);
+  }
+
   async function restore(sheetName, a1) {
     const key = `${sheetName}|${a1}`;
-    if (!original.has(key)) return;
-    const prev = original.get(key);
-    original.delete(key);
-    const sheet = await getSheet(sheetName);
-    const range = resolveRange(sheet, a1);
-    await setBackground(range, prev || '#FFFFFF');
+    let range = highlighted.get(key);
+    highlighted.delete(key);
+    if (!range) {
+      const sheet = await getSheet(sheetName);
+      range = resolveRange(sheet, a1);
+    }
+
+    await setBackground(range, '#FFFFFF');
   }
 
   async function restoreAll() {
-    const keys = [...original.keys()];
+    const entries = [...highlighted.entries()];
+    highlighted.clear();
 
-    for (const key of keys) {
-      const [sheetName, a1] = key.split('|');
-      await restore(sheetName, a1);
+    for (const [, range] of entries) {
+      try {
+        await setBackground(range, '#FFFFFF');
+      } catch (e) {
+        console.warn('[excelcalc] 清除高亮失败：', e);
+      }
     }
   }
 
-  return { applyRange, applyForAddress, restore, restoreAll };
+  return { applyRange, applyForAddress, restore, restoreAll, untrack, setBackgroundOn };
 }
 
 /** 清理：移除监听 + 解绑（iframe 由容器卸载销毁） */

@@ -25,4 +25,5 @@ ExcelCalcEntry.propTypes = {
   onClose: PropTypes.func,
 };
 
-export { buildConfigButton } from './config';
+export { buildConfigButton, buildFillButton } from './config';
+export { default as FillDataDialog } from './FillDataDialog';

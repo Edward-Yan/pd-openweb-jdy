@@ -23,6 +23,7 @@ import WorksheetEmpty from './common/WorksheetEmpty';
 import WorkSheetLeft from './common/WorkSheetLeft';
 import WorkSheetPortal from './common/WorkSheetPortal';
 import { updateBase, updateWorksheetLoading } from './redux/actions';
+import { preloadExcelAppConfig } from 'src/api/excelCalc';
 import './worksheet.less';
 
 const Drag = styled.div(
@@ -237,6 +238,8 @@ class WorkSheet extends Component {
       worksheetId: id,
       chartId: new URL(location.href).searchParams.get('chartId'),
     });
+    // 进入应用时预加载 EXCEL 计算应用配置（幂等，记录详情打开时命中缓存）
+    preloadExcelAppConfig(appId);
     updateGlobalStoreForMingo({
       activeModule: 'worksheet',
     });
@@ -304,6 +307,8 @@ class WorkSheet extends Component {
           groupId,
           worksheetId: id,
         });
+        // 应用切换时预加载新应用的 EXCEL 计算应用配置（幂等）
+        preloadExcelAppConfig(appId);
         updateGlobalStoreForMingo({
           activeModule: 'worksheet',
         });

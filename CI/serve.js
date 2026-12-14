@@ -83,7 +83,8 @@ const proxyConfigs = [
   { name: 'api', path: '/api/', replace: '/wwwapi/', server: publishConfig.apiServer },
   // 生产网关的 workflow 服务实际路径为 /api/workflow/，dev 前缀 /workflow_api/ 需重写过去
   { name: 'workflow_api', path: '/workflow_api/', replace: '/api/workflow/', server: publishConfig.apiServer },
-  { name: 'report_api', path: '/report_api/', replace: '', server: publishConfig.apiServer },
+  // 生产网关的 report 服务实际路径为 /report/，dev 前缀 /report_api/ 需重写过去
+  { name: 'report_api', path: '/report_api/', replace: '/report/', server: publishConfig.apiServer },
   { name: 'integration_api', path: '/integration_api/', replace: '', server: publishConfig.apiServer },
   { name: 'data_pipeline_api', path: '/data_pipeline_api/', replace: '', server: publishConfig.apiServer },
   {

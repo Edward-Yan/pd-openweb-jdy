@@ -1,4 +1,4 @@
-﻿import baseAxios from 'axios';
+﻿﻿import baseAxios from 'axios';
 import 'core-js/actual/object/from-entries';
 import 'core-js/actual/string/replace-all';
 import CryptoJS from 'crypto-js';
@@ -185,6 +185,7 @@ window.isFirefox = ua.includes('firefox'); // 是否firefox环境下
 window.isEdge = ua.includes('edge'); // 是否edge环境下
 window.isSafari = /^((?!chrome|android).)*safari/i.test(ua); // 是否safari环境下
 window.isMDClient = ua.includes('mdclient'); // 是否是明道云客户端
+window.isZtttClient = ua.includes('zttt'); // 是否是中铁通通桌面端（Electron 内置浏览器）
 window.isWindows = ua.includes('windows'); // 是否是windows环境下
 window.isIPad = ua.includes('ipad'); // 是否是ipad环境下
 

@@ -452,6 +452,7 @@ export default function Dashboard(props) {
       <ScrollView className="dashboardScrollView h100 pRight10">
         <div className="dashboardContent">
           <div className="dashboardHeader">
+            {'这个是二开'}
             {(logoSwitch && logo) || slogan ? (
               <div className="logoWrapper">
                 {logoSwitch && logo && (

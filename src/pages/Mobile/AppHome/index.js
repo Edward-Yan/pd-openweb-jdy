@@ -114,6 +114,7 @@ class AppHome extends React.Component {
 
     return (
       <div className="flexRow">
+        {'这个是二开'}
         <div className="appSearchWrapper flex">
           <Icon icon="h5_search" className="Font16 mRight8 searchIcon" />
           <form

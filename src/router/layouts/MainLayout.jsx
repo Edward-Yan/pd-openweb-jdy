@@ -121,16 +121,14 @@ class MainLayout extends Component {
 
   render() {
     const { rp, ch, pheader } = getAppFeaturesVisible();
-    const startsWithTask = this.props.location.pathname.startsWith('/apps/task');
-    const startsWithCalendar = this.props.location.pathname.startsWith('/apps/calendar');
-    const hiddleHeader = !pheader || startsWithTask || startsWithCalendar;
-    const hiddleChat = !ch || startsWithTask || startsWithCalendar;
+    // pheader=no 视为嵌入/去壳模式，顶部导航与右侧消息栏一并隐藏
+    const hiddleChat = !ch || !pheader;
 
     if (md.global.Account.isPortal) {
       return (
         <div id="wrapper" className="flexColumn">
           <div className="flexColumn flex" id="containerWrapper">
-            {!hiddleHeader && <PortalPageHeaderRoute />}
+            {pheader && <PortalPageHeaderRoute />}
             <section id="container">
               <Switch>{this.createRouteElements(ROUTE_CONFIG_PORTAL)}</Switch>
             </section>

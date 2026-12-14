@@ -179,7 +179,11 @@ export default class Operates extends Component {
               worksheetId={worksheetId}
               recordId={recordId}
               appId={appId}
-              onClose={() => this.setState({ fillVisible: false })}
+              onClose={() => {
+                this.setState({ fillVisible: false });
+                // 输出回填已写库：详情表单从服务端重拉，避免显示旧值
+                reloadRecord && reloadRecord();
+              }}
             />
           </React.Fragment>
         )}

@@ -129,6 +129,18 @@ const excelCalcApi = {
   getTemplateContext(args, options = {}) {
     return request('GET', '/filez/template-context', args, options);
   },
+
+  /**
+   * Filez 保存回调状态：GET /excel/filez/save-status
+   * 返回该记录附件最近一次被保存回调覆盖的时间（epoch ms，从未保存过返回 0）。
+   * FillDataDialog 关闭后据此检测「保存回调产生的新附件何时落库」，进而把
+   * 最新附件引用合并进网格（行快照不保证携带，见 FillDataDialog.convergeAttachmentAfterClose）。
+   * @param {object} args { worksheetId, rowId }
+   * @returns {Promise<{lastSavedAt: number}>}
+   */
+  getFilezSaveStatus(args, options = {}) {
+    return request('GET', '/filez/save-status', args, options);
+  },
 };
 
 export default excelCalcApi;

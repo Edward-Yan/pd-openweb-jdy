@@ -4,7 +4,7 @@ import { Dropdown, Dialog, LoadDiv } from 'ming-ui';
 import excelCalcApi from 'src/api/excelCalc';
 import worksheetAjax from 'src/api/worksheet';
 import { COLOR_INPUT } from './config';
-import { cleanup, createHighlighter, mountTemplate, readCellValue, writeCellValue } from './filezSdk';
+import { cleanup, createHighlighter, mountTemplate, readCellValue, saveDocument, writeCellValue } from './filezSdk';
 import './style.less';
 
 const CONTAINER_ID = 'excelcalc-fill-container';
@@ -15,10 +15,12 @@ const CONTAINER_ID = 'excelcalc-fill-container';
  * 流程：mode=fill 签发 initConfig → Filez 编辑（挂载后前端按输入映射读数据记录字段值
  * 直填到单元格，整表可编辑）→ 保存回调替换记录附件；
  * 关联模板字段为空（工作流未覆盖）时提供模板下拉兜底（选择后写回关联字段再打开）；
- * 关闭弹框时按输出映射用 Filez SDK 读取单元格当前值，回填到数据表对应字段。
+ * 关闭弹框时先显式保存文档（Filez 保存回调异步覆盖记录附件），再按输出映射读取
+ * 单元格当前值回填到数据表对应字段；关闭后轮询收敛记录附件引用（新 fileId 产生
+ * 于保存回调，行快照不保证携带，网格需合并最新附件值避免预览「数据不存在」）。
  */
 export default function FillDataDialog(props) {
-  const { visible, worksheetId, recordId, appId, onClose } = props;
+  const { visible, worksheetId, recordId, appId, onClose, onUpdateRow = () => {} } = props;
 
   const [phase, setPhase] = useState('loading'); // loading | mounting | ready | picking | error
   const [errorMsg, setErrorMsg] = useState('');
@@ -33,6 +35,8 @@ export default function FillDataDialog(props) {
   const templateCtxRef = useRef(null);
   // 输出映射快照（关闭弹框时读值回填数据表）：{ sheetName, mappings: [{cell, controlId, controlType}] }
   const outputsRef = useRef(null);
+  // 关闭后附件收敛轮询的轮次守卫（弹框重新打开时使上一轮作废）
+  const pollSessionRef = useRef(0);
 
   const doCleanup = useCallback(() => {
     // 清理输入单元格高亮（还原白色）再卸载监听
@@ -167,10 +171,96 @@ export default function FillDataDialog(props) {
     }
   }
 
+  /**
+   * 关闭后收敛附件引用（后台轮询，不阻塞 UI）：
+   * Filez 的自动保存与关闭后的最终保存都经「文档服务 → 后端保存回调」异步覆盖记录附件，
+   * 产生新 fileId 且落库时间不可预期（文档服务保存链路可能延迟数十秒）；
+   * updateWorksheetRow 返回的行快照不携带附件新值 → 网格合并后点开附件预览会命中
+   * 已失效的旧 fileId（「数据不存在」，刷新页面才能恢复）。
+   *
+   * 收敛信号 = 后端保存回调落库时间（GET /filez/save-status）出现新增：
+   * 首轮立即按当前值合并（快速点击预览也拿到有效引用）；检测到新增落库即拉取最新行
+   * 合并附件引用，落库时间连续两次轮询不再推进即认为保存链路结束；
+   * 基线读取失败（后端未升级）时退化为只按当前值合并一次。
+   */
+  function convergeAttachmentAfterClose(session, baseSavedAt) {
+    const POLL_INTERVAL = 1000;
+    const MAX_DURATION = 60000;
+    const startedAt = Date.now();
+    let firstTick = true;
+    let lastSeenSavedAt = null;
+    let stableTicks = 0;
+
+    /** 拉取当前行并把最新附件值合并进网格（旧 fileId 被覆盖后预览会报「数据不存在」） */
+    function fetchRowAndMergeAttachment() {
+      return worksheetAjax
+        .getRowByID({ appId, worksheetId, rowId: recordId })
+        .then(rowRes => {
+          if (session !== pollSessionRef.current) return;
+          const receiveControls =
+            (rowRes && (rowRes.receiveControls || (rowRes.row && rowRes.row.receiveControls))) || [];
+          const attachControl = receiveControls.find(c => c.type === 14);
+          if (!attachControl) return;
+          const value =
+            typeof attachControl.value === 'string'
+              ? attachControl.value
+              : JSON.stringify(attachControl.value);
+          if (value) onUpdateRow({ [attachControl.controlId]: value });
+        })
+        .catch(() => {});
+    }
+
+    const tick = () => {
+      if (session !== pollSessionRef.current) return;
+      if (Date.now() - startedAt >= MAX_DURATION) {
+        console.log('[excelcalc][debug] 附件收敛轮询结束（超时）'); // TODO-DEBUG 附件预览竞态排查，验证后移除
+        return;
+      }
+      excelCalcApi
+        .getFilezSaveStatus({ worksheetId, rowId: recordId })
+        .then(status => {
+          if (session !== pollSessionRef.current) return;
+          const savedAt = (status && status.lastSavedAt) || 0;
+          if (baseSavedAt == null) {
+            // 降级模式（基线读取失败，如后端未升级）：按当前值合并一次即停止
+            fetchRowAndMergeAttachment();
+            return;
+          }
+          if (firstTick) {
+            // 立即合并当前附件引用：行快照不含附件新值，尽早让网格拿到有效 fileId
+            firstTick = false;
+            lastSeenSavedAt = savedAt;
+            fetchRowAndMergeAttachment();
+          } else if (savedAt > baseSavedAt) {
+            if (savedAt !== lastSeenSavedAt) {
+              // 有新的保存回调落库 → 行附件已被覆盖，立刻合并最新引用
+              lastSeenSavedAt = savedAt;
+              stableTicks = 0;
+              fetchRowAndMergeAttachment();
+              console.log('[excelcalc][debug] 检测到附件新落库，合并最新引用 savedAt=', savedAt); // TODO-DEBUG 附件预览竞态排查，验证后移除
+            } else {
+              stableTicks += 1;
+            }
+            if (stableTicks >= 2) {
+              console.log('[excelcalc][debug] 附件引用已收敛 耗时ms=', Date.now() - startedAt); // TODO-DEBUG 附件预览竞态排查，验证后移除
+              return;
+            }
+          }
+          setTimeout(tick, POLL_INTERVAL);
+        })
+        .catch(() => {
+          if (session !== pollSessionRef.current) return;
+          setTimeout(tick, POLL_INTERVAL);
+        });
+    };
+    tick();
+  }
+
   async function init() {
     setPhase('loading');
     setErrorMsg('');
     setBackfilling(false); // 复位上次关闭遗留的回填状态（组件跨打开保持挂载，state 不会自动重置）
+    pollSessionRef.current += 1; // 使上一轮关闭后的附件收敛轮询作废
     try {
       if (!recordId) {
         setPhase('error');
@@ -228,18 +318,35 @@ export default function FillDataDialog(props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  /** 关闭弹框：已挂载编辑器且配置了输出映射时，先读值回填数据表再关闭（iframe 随弹框销毁，必须先读） */
+  /** 关闭弹框：先显式保存文档（保住末次编辑），读值回填数据表后关闭；关闭后按保存回调落库信号收敛附件引用 */
   async function handleClose() {
     if (backfilling) return;
+    const session = ++pollSessionRef.current;
+    // 基线：任何后续「附件落库时间」新增都视为关闭后产生的新保存（显式保存 + 编辑器最终落库）
+    let baseSavedAt = null;
+    try {
+      const status = await excelCalcApi.getFilezSaveStatus({ worksheetId, rowId: recordId });
+      baseSavedAt = (status && status.lastSavedAt) || 0;
+    } catch (e) {
+      // 后端未升级/读取失败：converge 退化为按当前值合并一次的降级模式
+    }
     const outputs = outputsRef.current;
     if (phase !== 'ready' || !appRef.current || !outputs || !outputs.mappings.length) {
       doCleanup();
       onClose();
+      convergeAttachmentAfterClose(session, baseSavedAt);
       return;
     }
 
     setBackfilling(true);
     try {
+      // ① 显式保存并固定等待：Filez 上传 → 后端保存回调同步替换记录附件（覆盖产生新 fileId）。
+      // 等待只为「上传 + 替换」留出时间（上传中途销毁 iframe 会中断保存，导致末次编辑丢失）；
+      // 新附件落库时间不可预期 → fileId 收敛由关闭后的落库信号轮询保证
+      const saveStart = Date.now();
+      await saveDocument(appRef.current);
+      console.log('[excelcalc][debug] 保存等待结束 耗时ms=', Date.now() - saveStart); // TODO-DEBUG 附件预览竞态排查，验证后移除
+
       const newOldControl = [];
       for (const m of outputs.mappings) {
         const value = await readCellValue(appRef.current, outputs.sheetName, m.cell);
@@ -251,7 +358,11 @@ export default function FillDataDialog(props) {
         });
       }
       if (newOldControl.length) {
-        await worksheetAjax.updateWorksheetRow({ appId, worksheetId, rowId: recordId, newOldControl });
+        const res = await worksheetAjax.updateWorksheetRow({ appId, worksheetId, rowId: recordId, newOldControl });
+        // 回填成功后刷新：res.data 为更新后的完整行，交由外部合并进网格（与自定义动作执行后同款路径）
+        if (res && res.resultCode === 1 && res.data) {
+          onUpdateRow(res.data);
+        }
       }
     } catch (e) {
       console.warn('[excelcalc] 输出回填失败', e);
@@ -259,6 +370,8 @@ export default function FillDataDialog(props) {
     }
     doCleanup();
     onClose();
+    // ② 关闭后收敛附件引用（后台轮询；新 fileId 由保存回调异步落库）
+    convergeAttachmentAfterClose(session, baseSavedAt);
   }
 
   return (
@@ -305,7 +418,7 @@ export default function FillDataDialog(props) {
               }}
             >
               <LoadDiv />
-              <span>{_l('正在按输出配置回填数据…')}</span>
+              <span>{_l('正在保存文档并回填数据…')}</span>
             </div>
           )}
           {phase !== 'ready' && (
@@ -412,4 +525,6 @@ FillDataDialog.propTypes = {
   recordId: PropTypes.string,
   appId: PropTypes.string,
   onClose: PropTypes.func,
+  /** 输出回填成功后的行刷新回调（入参为更新后的完整行数据，网格用它 merge 该行） */
+  onUpdateRow: PropTypes.func,
 };

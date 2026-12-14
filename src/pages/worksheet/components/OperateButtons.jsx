@@ -297,6 +297,7 @@ export default function OperateButtons({
         appId={appId}
         worksheetId={worksheetId}
         recordId={fillRecordId}
+        onUpdateRow={onUpdateRow}
         onClose={() => setFillRecordId(null)}
       />
     </Wrapper>

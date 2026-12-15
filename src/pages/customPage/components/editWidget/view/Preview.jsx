@@ -1,10 +1,17 @@
-import React, { lazy, Suspense, useRef } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import cx from 'classnames';
 import _ from 'lodash';
 import styled from 'styled-components';
 import { Icon, LoadDiv } from 'ming-ui';
 import { Tooltip } from 'ming-ui/antd-components';
 import homeAppApi from 'src/api/homeApp';
+import IframeModal from 'src/pages/customPage/components/WidgetContent/IframeModal';
+import { refreshSheet } from 'worksheet/redux/actions';
+import {
+  buildDetailUrl,
+  ensureIframeConfigLoaded,
+  getMenuConfig,
+} from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
 import { navigateTo } from 'src/router/navigation/navigateTo';
 import { browserIsMobile } from 'src/utils/platform/browser/device';
 import { pathCompletion } from 'src/utils/platform/navigation/path';
@@ -143,13 +150,89 @@ const navigateToView = (workSheetId, viewId) => {
 };
 
 export function View(props) {
-  const { appId, setting = {}, className, layoutType, filtersGroup = [], themeColor, appPermissions } = props;
+  const { appId, ids = {}, setting = {}, className, layoutType, filtersGroup = [], themeColor, appPermissions } = props;
   const { id, apkId, value, viewId, config = {} } = setting;
   const singleViewRef = useRef();
   const isMobileLayout = isMobile || layoutType === 'mobile';
   const translateInfo = getTranslateInfo(appId, null, id);
   const Component = isMobileLayout ? LoadableMobileSingleView : LoadableSingleView;
   const showTitle = config.showTitle ?? true;
+  // === iframe 弹框相关 ===
+  const currentMenuAppId = ids.worksheetId;
+  const menuConfigRef = useRef(null);
+  const [iframeState, setIframeState] = useState({ visible: false, src: '', title: '' });
+  // 关闭 iframe 后刷新 SingleView：优先走 refreshSheet 只重拉数据（保留搜索条件），
+  // 取不到视图信息时降级为变更 key 触发重挂载（会清空搜索条件）
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  // 关闭 iframe 弹框后刷新视图数据
+  const refreshSingleView = () => {
+    const ref = singleViewRef.current;
+    const state = ref?.getState?.();
+    // 桌面端 SingleView 的 redux 结构：state.sheet.views / state.sheet.base.viewId
+    const base = state?.sheet?.base;
+    const views = state?.sheet?.views;
+    const view = base && views ? _.find(views, { viewId: base.viewId }) || views[0] : null;
+    if (ref && view) {
+      ref.dispatch(refreshSheet(view, {}));
+    } else {
+      setRefreshKey(k => k + 1);
+    }
+  };
+
+  // 首次挂载时等待配置加载，再判断是否命中 iframe 菜单
+  useEffect(() => {
+    let cancelled = false;
+
+    const setupHook = async () => {
+      // 等待配置加载完成（模块启动时就会发请求，这里只是 ensure）
+      await ensureIframeConfigLoaded();
+      if (cancelled) return;
+
+      const cfg = getMenuConfig(appId, currentMenuAppId);
+      menuConfigRef.current = cfg;
+
+      if (cfg) {
+        // 挂全局 hook 拦截行点击
+        window.__CUSTOM_PAGE_IFRAME_HOOK__ = {
+          enabled: true,
+          onRowClick: row => {
+            const cfg = menuConfigRef.current;
+            if (!cfg) return;
+
+            buildDetailUrl(cfg, row).then(url => {
+              if (!url) {
+                console.warn('[iframe hook] 构建 URL 失败', { row, cfg });
+                return;
+              }
+
+              // 移动端（含移动端自定义页在桌面浏览器中打开的场景）不再使用 iframe 弹框：
+              // 直接打开认证中心页面（含目标页面的重定向地址）
+              if (isMobileLayout) {
+                window.location.href = url;
+                return;
+              }
+
+              setIframeState({
+                visible: true,
+                src: url,
+              });
+            });
+          },
+        };
+      }
+    };
+
+    setupHook();
+
+    return () => {
+      cancelled = true;
+      // 卸载时清理 hook（避免误触发其他页面）
+      if (window.__CUSTOM_PAGE_IFRAME_HOOK__?.enabled) {
+        window.__CUSTOM_PAGE_IFRAME_HOOK__ = null;
+      }
+    };
+  }, [apkId, appId, currentMenuAppId, isMobileLayout]);
 
   if (_.isEmpty(viewId)) {
     return (
@@ -172,6 +255,7 @@ export function View(props) {
     >
       <Suspense fallback={<LoadDiv className="mTop10" />}>
         <Component
+          key={refreshKey}
           showHeader={showTitle}
           ref={singleViewRef}
           appId={apkId || appId}
@@ -207,6 +291,14 @@ export function View(props) {
           }
         />
       </Suspense>
+
+      {/* iframe 详情弹框 */}
+      <IframeModal
+        visible={iframeState.visible}
+        src={iframeState.src}
+        onClose={() => setIframeState({ visible: false, src: '', title: '' })}
+        afterClose={refreshSingleView}
+      />
     </ViewWrap>
   );
 }

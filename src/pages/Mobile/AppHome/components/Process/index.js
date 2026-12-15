@@ -6,6 +6,10 @@ import styled from 'styled-components';
 import { LoadDiv } from 'ming-ui';
 import instanceVersionApi from 'src/pages/workflow/api/instanceVersion';
 import ProcessRecordInfo from 'mobile/ProcessRecord';
+import {
+  buildWorkflowDetailUrl,
+  shouldUseWorkflowIframe,
+} from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
 import { getTodoCount } from 'src/pages/workflow/MyProcess/Entry';
 import EmptyStatus from '../EmptyStatus';
 
@@ -153,6 +157,30 @@ export default function Process(props) {
     });
   };
 
+  /**
+   * 卡片点击：appid 命中 OA 配置时，直接打开认证中心页面（含目标页面的重定向地址），
+   * 认证通过后由认证中心重定向到目标 OA 页面
+   */
+  const openTodoItem = item => {
+    if (shouldUseWorkflowIframe(item)) {
+      buildWorkflowDetailUrl(item)
+        .then(src => {
+          if (src) {
+            window.location.href = src;
+          } else {
+            // 构建 URL 失败时退化为原生审批详情
+            setData({ previewRecord: { instanceId: item.id, workId: item.workId } });
+          }
+        })
+        .catch(() => {
+          setData({ previewRecord: { instanceId: item.id, workId: item.workId } });
+        });
+      return;
+    }
+
+    setData({ previewRecord: { instanceId: item.id, workId: item.workId } });
+  };
+
   if (todoDisplay === 1) {
     // 列表
     return (
@@ -204,7 +232,7 @@ export default function Process(props) {
                   key={`${item.id}-${item.workId}`}
                   className="listItem flexRow alignItemsCenter"
                   onClick={() => {
-                    setData({ previewRecord: { instanceId: item.id, workId: item.workId } });
+                    openTodoItem(item);
                   }}
                 >
                   <img src={_.get(item, 'createAccount.avatar')} className="mRight10" />

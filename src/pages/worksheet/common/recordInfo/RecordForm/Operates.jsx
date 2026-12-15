@@ -1,6 +1,8 @@
 import React, { Component } from 'react';
 import _ from 'lodash';
 import PropTypes from 'prop-types';
+import ExcelCalcEntry, { buildConfigButton, buildFillButton, FillDataDialog } from 'src/pages/worksheet/components/ExcelCalc';
+import { preloadExcelAppConfig } from 'src/api/excelCalc';
 import RecordInfoContext from '../RecordInfoContext';
 import CustomButtonsAutoWidth from './CustomButtons/CustomButtonsAutoWidth';
 
@@ -24,10 +26,16 @@ export default class Operates extends Component {
   state = {
     btnDisable: {},
     customBtns: [],
+    excelcalcVisible: false,
+    fillVisible: false,
+    // 当前应用的应用配置（PAGS 新架构，后端 GET /excel/app-config 读取）
+    // config: [{ worksheetId, worksheetName, opType: 'excel'|'template', templateWorksheetId }]
+    excelcalcConfig: [],
   };
 
   componentDidMount() {
     this.loadBtns();
+    this.loadExcelCalcConfig();
     this.props.setRef(this);
     this.props.addRefreshEvents('loadcustombtns', () => {
       setTimeout(() => {
@@ -48,7 +56,27 @@ export default class Operates extends Component {
           btnDisable: {},
         });
       }
+
+      // 切换到其他应用的记录详情时，重新拉取该应用的应用配置
+      if (this.props.recordbase.appId !== prevProps.recordbase.appId) {
+        this.loadExcelCalcConfig();
+      }
     }
+  }
+
+  /**
+   * 读取当前应用的应用配置（PAGS 新架构）。
+   * 配置已在进入应用时（WorkSheet 挂载）预加载进缓存——此处命中缓存同步取值，
+   * 偶发缓存未命中（预加载未完成）时复用预加载 Promise，不重复发请求。
+   * 未登记/配置非法时结果为 null，视为不注入按钮。
+   */
+  loadExcelCalcConfig() {
+    const appId = this.props.recordbase && this.props.recordbase.appId;
+    if (!appId) return;
+
+    preloadExcelAppConfig(appId).then(res => {
+      this.setState({ excelcalcConfig: (res && res.config) || [] });
+    });
   }
 
   componentWillUnmount() {
@@ -96,6 +124,14 @@ export default class Operates extends Component {
     const { customBtns, btnDisable } = this.state;
     const { viewId, worksheetId, recordId, appId } = recordbase;
     const advancedSetting = _.get(view, 'advancedSetting') || {};
+    // 自定义 EXCEL 计算（PAGS 新架构）：当前工作表在应用配置中登记时，按 opType 注入对应按钮
+    // opType=template →「配置模板」；opType=excel →「填写数据」（弹框 P3 实现，当前占位提示）
+    const excelCalcEntry = this.state.excelcalcConfig.find(entry => entry.worksheetId === worksheetId);
+    const excelcalcBtns = !excelCalcEntry
+      ? []
+      : excelCalcEntry.opType === 'template'
+        ? [buildConfigButton(() => this.setState({ excelcalcVisible: true }))]
+        : [buildFillButton(() => this.setState({ fillVisible: true }))];
     if (iseditting) return <div className="flex" style={{ lineHeight: 1, overflowX: 'hidden' }}></div>;
     return (
       <React.Fragment>
@@ -110,7 +146,7 @@ export default class Operates extends Component {
               worksheetId={worksheetId}
               recordId={recordId}
               {..._.pick(recordinfo, ['projectId', 'entityName'])}
-              buttons={customBtns}
+              buttons={[...customBtns, ...excelcalcBtns]}
               detailgroup={advancedSetting.detailgroup}
               detailbtns={advancedSetting.detailbtns}
               btnDisable={btnDisable}
@@ -128,6 +164,29 @@ export default class Operates extends Component {
             />
           </div>
         </div>
+        {excelcalcBtns.length > 0 && (
+          <React.Fragment>
+            <ExcelCalcEntry
+              visible={!!this.state.excelcalcVisible && excelCalcEntry.opType === 'template'}
+              worksheetId={worksheetId}
+              recordId={recordId}
+              appId={appId}
+              projectId={recordinfo.projectId}
+              onClose={() => this.setState({ excelcalcVisible: false })}
+            />
+            <FillDataDialog
+              visible={!!this.state.fillVisible && excelCalcEntry.opType === 'excel'}
+              worksheetId={worksheetId}
+              recordId={recordId}
+              appId={appId}
+              onClose={() => {
+                this.setState({ fillVisible: false });
+                // 输出回填已写库：详情表单从服务端重拉，避免显示旧值
+                reloadRecord && reloadRecord();
+              }}
+            />
+          </React.Fragment>
+        )}
       </React.Fragment>
     );
   }

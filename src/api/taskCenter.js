@@ -1,3 +1,35 @@
+/**
+ * 解析桌面端（zttt）接口成功返回：HTTP 200 但 success 为 false 时视为失败
+ * zttt 契约: { code, msg, data, success, time }
+ */
+function parseZtttResult(res) {
+  if (res && res.success === false) {
+    const error = new Error(res.msg ? `${_l('请求失败')}：${res.msg}` : _l('请求失败'));
+    error.code = res.code;
+    error.data = res;
+    throw error;
+  }
+  return res;
+}
+
+/**
+ * 归一化桌面端（zttt）接口报错：
+ * customParseResponse 下 HTTP 报错 reject 的是 axios error.response（{ status, data: { code, msg } }），
+ * 统一转成带 msg 的 Error，业务失败（success:false）原样透传
+ */
+function normalizeZtttError(err) {
+  if (err instanceof Error) {
+    return Promise.reject(err);
+  }
+  const data = (err && err.data) || err || {};
+  const reason = data.msg || data.message;
+  const error = new Error(reason ? `${_l('请求失败')}：${reason}` : _l('请求失败'));
+  error.code = data.code;
+  error.status = err && err.status;
+  error.data = data;
+  return Promise.reject(error);
+}
+
 export default {
   /**
    * 获取默认配置网络
@@ -547,6 +579,53 @@ export default {
    **/
   getTaskDetail: function (args, options = {}) {
     return mdyAPI('TaskCenter', 'GetTaskDetail', args, options);
+  },
+  /**
+   * 桌面端-获取任务详情（member 负责人 / viewers 参与者）
+   * @param {string} taskId 任务id
+   * @param {Object} options 配置参数
+   * @returns {Promise<Boolean, ErrorModel>}
+   **/
+  getDesktopTaskDetail: function (taskId, options = {}) {
+    return mdyAPI('', '', {}, {
+      ...options,
+      silent: true,
+      customParseResponse: true,
+      ajaxOptions: {
+        type: 'GET',
+        url: `/zttt_api/teamwork/task/getTaskMember/${taskId}`,
+      },
+    }).then(res => parseZtttResult(res)).catch(normalizeZtttError);
+  },
+  /**
+   * 桌面端-添加任务成员
+   * @param {Object} args 请求参数
+   * @param {string} args.task_id 任务id
+   * @param {string} args.account_ids 账号id，多人逗号隔开
+   * @param {string} args.project_id 项目id
+   * @param {number} args.type 1为负责人，2为参与者
+   * @param {string} args.chargeUserId 当前用户id
+   * @param {Object} options 配置参数
+   * @returns {Promise<Boolean, ErrorModel>}
+   **/
+  webAddMembersToTask: function (args, options = {}) {
+    return mdyAPI(
+      '',
+      '',
+      {
+        ...args,
+        chargeUserId: (window.md && md.global.Account && md.global.Account.accountId) || '',
+      },
+      {
+        ...options,
+        silent: true,
+        customParseResponse: true,
+        ajaxOptions: {
+          type: 'POST',
+          url: '/zttt_api/teamwork/task/web_add_members_to_a_task',
+        },
+      },
+    ).then(res => parseZtttResult(res)).catch(normalizeZtttError);
   },
   /**
    * 获取任务控件

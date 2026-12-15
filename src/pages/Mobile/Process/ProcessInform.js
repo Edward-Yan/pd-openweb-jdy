@@ -6,6 +6,10 @@ import { Icon, LoadDiv, ScrollView } from 'ming-ui';
 import instanceVersion from 'src/pages/workflow/api/instanceVersion';
 import workflowPushSoket from 'mobile/components/socket/workflowPushSoket';
 import ProcessRecordInfo from 'mobile/ProcessRecord';
+import {
+  buildWorkflowDetailUrl,
+  shouldUseWorkflowIframe,
+} from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
 import { getTodoCount } from 'src/pages/workflow/MyProcess/Entry';
 import Back from '../components/Back';
 import Card from './Card';
@@ -120,6 +124,32 @@ export default class ProcessInform extends Component {
       list: newList,
       visible: newList.length ? visible : false,
       countData: { ...countData, waitingExamine: waitingExamine - 1 },
+    });
+  };
+
+  /**
+   * 卡片点击：appid 命中 OA 配置时，直接打开认证中心页面（含目标页面的重定向地址），
+   * 认证通过后由认证中心重定向到目标 OA 页面
+   */
+  openTodoItem = item => {
+    if (shouldUseWorkflowIframe(item)) {
+      buildWorkflowDetailUrl(item)
+        .then(src => {
+          if (src) {
+            window.location.href = src;
+          } else {
+            // 构建 URL 失败时退化为原生审批详情
+            this.setState({ previewRecord: { instanceId: item.id, workId: item.workId } });
+          }
+        })
+        .catch(() => {
+          this.setState({ previewRecord: { instanceId: item.id, workId: item.workId } });
+        });
+      return;
+    }
+
+    this.setState({
+      previewRecord: { instanceId: item.id, workId: item.workId },
     });
   };
 
@@ -256,9 +286,7 @@ export default class ProcessInform extends Component {
                 return item.title;
               }}
               onClick={() => {
-                this.setState({
-                  previewRecord: { instanceId: item.id, workId: item.workId },
-                });
+                this.openTodoItem(item);
                 if (currentTab === 'unread') {
                   this.handleRead(item);
                 }

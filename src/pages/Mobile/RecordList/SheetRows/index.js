@@ -11,6 +11,7 @@ import RecordCardIO from 'mobile/RecordList/RecordCard/RecordCardIO';
 import GroupByControl from 'src/pages/Mobile/components/GroupByControl';
 import RegExpValidator from 'src/utils/domain/validation/expression';
 import { getGroupControlId } from 'src/utils/domain/worksheet/helpers';
+import { tryIframeHookIntercept } from 'src/utils/domain/worksheet/recordNavigation';
 import { browserIsMobile } from 'src/utils/platform/browser/device';
 import { pathCompletion } from 'src/utils/platform/navigation/path';
 import { addBehaviorLog } from 'src/utils/services/project';
@@ -97,6 +98,8 @@ class SheetRows extends Component {
         onDeleteSuccess={() => onDeleteSuccess({ rowId: item.rowid })}
         updateRow={this.props.updateRow}
         onClick={() => {
+          // 自定义页面 iframe 弹框拦截（与网页端 handleRecordClick 钩子逻辑一致）
+          if (tryIframeHookIntercept(item)) return;
           const { clicktype, clickcid } = view.advancedSetting || {};
           // clicktype：点击操作 空或者0：打开记录 1：打开链接 2：无
           if (clicktype === '2') return;

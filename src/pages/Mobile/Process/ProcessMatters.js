@@ -10,6 +10,10 @@ import instanceVersion from 'src/pages/workflow/api/instanceVersion';
 import ProcessRecordInfo from 'mobile/ProcessRecord';
 import 'mobile/ProcessRecord/OtherAction/index.less';
 import Signature from 'src/components/Signature';
+import {
+  buildWorkflowDetailUrl,
+  shouldUseWorkflowIframe,
+} from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
 import { getTodoCount } from 'src/pages/workflow/MyProcess/Entry';
 import 'src/pages/worksheet/common/newRecord/NewRecord.less';
 import { navigateTo } from 'src/router/navigation/navigateTo';
@@ -281,6 +285,31 @@ export default class ProcessMatters extends Component {
   };
   handleScrollEnd = () => {
     this.getTodoList();
+  };
+  /**
+   * 待办卡片点击：appid 命中 OA 配置时，直接打开认证中心页面（含目标页面的重定向地址），
+   * 认证通过后由认证中心重定向到目标 OA 页面
+   */
+  openTodoItem = item => {
+    if (shouldUseWorkflowIframe(item)) {
+      buildWorkflowDetailUrl(item)
+        .then(src => {
+          if (src) {
+            window.location.href = src;
+          } else {
+            // 构建 URL 失败时退化为原生审批详情
+            this.setState({ previewRecord: { instanceId: item.id, workId: item.workId } });
+          }
+        })
+        .catch(() => {
+          this.setState({ previewRecord: { instanceId: item.id, workId: item.workId } });
+        });
+      return;
+    }
+
+    this.setState({
+      previewRecord: { instanceId: item.id, workId: item.workId },
+    });
   };
   handleApproveDone = ({ workId }) => {
     const { list, countData, appCount, topTab = {} } = this.state;
@@ -798,9 +827,7 @@ export default class ProcessMatters extends Component {
                 return item.entityName ? `${item.entityName}: ${item.title}` : item.title;
               }}
               onClick={() => {
-                this.setState({
-                  previewRecord: { instanceId: item.id, workId: item.workId },
-                });
+                this.openTodoItem(item);
               }}
               onApproveDone={this.handleApproveDone}
               onChangeApproveCards={checked => {

@@ -120,13 +120,17 @@ class MainLayout extends Component {
   }
 
   render() {
-    const { rp, ch } = getAppFeaturesVisible();
+    const { rp, ch, pheader } = getAppFeaturesVisible();
+    const startsWithTask = this.props.location.pathname.startsWith('/apps/task');
+    const startsWithCalendar = this.props.location.pathname.startsWith('/apps/calendar');
+    const hiddleHeader = !pheader || startsWithTask || startsWithCalendar;
+    const hiddleChat = !ch || startsWithTask || startsWithCalendar;
 
     if (md.global.Account.isPortal) {
       return (
         <div id="wrapper" className="flexColumn">
           <div className="flexColumn flex" id="containerWrapper">
-            <PortalPageHeaderRoute />
+            {!hiddleHeader && <PortalPageHeaderRoute />}
             <section id="container">
               <Switch>{this.createRouteElements(ROUTE_CONFIG_PORTAL)}</Switch>
             </section>
@@ -156,7 +160,7 @@ class MainLayout extends Component {
 
         {this.checkUpgrade()}
 
-        {ch && (
+        {!hiddleChat && (
           <section id="chat">
             <Switch>
               <Route path={withoutChatUrl} component={null} />

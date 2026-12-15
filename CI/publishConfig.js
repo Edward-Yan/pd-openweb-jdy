@@ -12,4 +12,5 @@ module.exports = {
   API_SERVER,
   ztttApiServer: 'https://zttt.crecg-jt.com/api/',
   oaApiServer: 'https://zttt.crecg-jt.com:18001/api/',
+  filezServer: 'https://zttt.crecg-jt.com:18002',
 };

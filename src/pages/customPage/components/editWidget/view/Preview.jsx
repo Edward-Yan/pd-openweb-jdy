@@ -6,6 +6,7 @@ import { Icon, LoadDiv } from 'ming-ui';
 import { Tooltip } from 'ming-ui/antd-components';
 import homeAppApi from 'src/api/homeApp';
 import IframeModal from 'src/pages/customPage/components/WidgetContent/IframeModal';
+import { refreshSheet } from 'worksheet/redux/actions';
 import {
   buildDetailUrl,
   ensureIframeConfigLoaded,
@@ -160,8 +161,24 @@ export function View(props) {
   const currentMenuAppId = ids.worksheetId;
   const menuConfigRef = useRef(null);
   const [iframeState, setIframeState] = useState({ visible: false, src: '', title: '' });
-  // 用于关闭 iframe 后强制刷新 SingleView（变更 key 触发重挂载）
+  // 关闭 iframe 后刷新 SingleView：优先走 refreshSheet 只重拉数据（保留搜索条件），
+  // 取不到视图信息时降级为变更 key 触发重挂载（会清空搜索条件）
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // 关闭 iframe 弹框后刷新视图数据
+  const refreshSingleView = () => {
+    const ref = singleViewRef.current;
+    const state = ref?.getState?.();
+    // 桌面端 SingleView 的 redux 结构：state.sheet.views / state.sheet.base.viewId
+    const base = state?.sheet?.base;
+    const views = state?.sheet?.views;
+    const view = base && views ? _.find(views, { viewId: base.viewId }) || views[0] : null;
+    if (ref && view) {
+      ref.dispatch(refreshSheet(view, {}));
+    } else {
+      setRefreshKey(k => k + 1);
+    }
+  };
 
   // 首次挂载时等待配置加载，再判断是否命中 iframe 菜单
   useEffect(() => {
@@ -280,7 +297,7 @@ export function View(props) {
         visible={iframeState.visible}
         src={iframeState.src}
         onClose={() => setIframeState({ visible: false, src: '', title: '' })}
-        afterClose={() => setRefreshKey(k => k + 1)}
+        afterClose={refreshSingleView}
       />
     </ViewWrap>
   );

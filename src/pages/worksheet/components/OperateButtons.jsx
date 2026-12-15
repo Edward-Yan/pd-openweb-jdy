@@ -19,6 +19,8 @@ import { handleCopyRecord, handleDeleteRecord, handleShareRecord } from 'workshe
 import { useShareDialog } from 'worksheet/components/Share';
 import { PRINT_TYPE } from 'src/pages/Print/core/config';
 import { getSheetOperatesButtons, getSheetOperatesButtonsStyle } from 'src/utils/domain/worksheet/helpers';
+import FillDataDialog from './ExcelCalc/FillDataDialog';
+import { FILL_BUTTON_ID, getExcelCalcGridFillButton } from './ExcelCalc/config';
 
 const CardWrapper = styled.div`
   height: 48px;
@@ -99,12 +101,19 @@ export default function OperateButtons({
   const [btnDisable, setBtnDisable] = useState({});
   const { open: openGeneratePdf, holder: generatePdfHolder } = useGeneratePdf();
   const { open: openShareDialog, holder: shareDialogHolder } = useShareDialog();
+  // ExcelCalc「填写数据」：行尾操作列注入按钮点击后打开的记录 id
+  const [fillRecordId, setFillRecordId] = useState(null);
   const viewId = view?.viewId;
   let buttons = getSheetOperatesButtons(view, {
     buttons: sheetButtons,
     printList,
   });
   buttons = filterButtonBySheetSwitchPermit(buttons, sheetSwitchPermit, viewId, row);
+  // ExcelCalc 二开注入：应用配置登记的数据表（opType=excel）在行尾操作列追加「填写数据」
+  const excelCalcFillButton = getExcelCalcGridFillButton(appId, worksheetId);
+  if (excelCalcFillButton) {
+    buttons = [...buttons, excelCalcFillButton];
+  }
   if (_.isObject(status)) {
     const isCustomBtnDisabled = button => button.type === 'custom_button' && !status[`${recordId}-${button.btnId}`];
     buttons = buttons.map(button => ({
@@ -211,6 +220,9 @@ export default function OperateButtons({
                     recordId,
                     rowIds: [recordId],
                   });
+                } else if (button.type === FILL_BUTTON_ID) {
+                  // ExcelCalc「填写数据」
+                  setFillRecordId(recordId);
                 } else if (button.type === 'print') {
                   worksheetAjax
                     .getPrintList({
@@ -271,6 +283,14 @@ export default function OperateButtons({
         }}
         sheetSwitchPermit={sheetSwitchPermit}
         visibleNum={visibleNum}
+      />
+      <FillDataDialog
+        visible={!!fillRecordId}
+        appId={appId}
+        worksheetId={worksheetId}
+        recordId={fillRecordId}
+        onUpdateRow={onUpdateRow}
+        onClose={() => setFillRecordId(null)}
       />
     </Wrapper>
   );

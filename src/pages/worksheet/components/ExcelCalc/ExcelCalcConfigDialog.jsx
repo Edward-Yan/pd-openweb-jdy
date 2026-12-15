@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Button, Dialog, LoadDiv, ScrollView } from 'ming-ui';
+import { Button, Modal } from 'ming-ui/antd-components';
+import { LoadDiv, ScrollView } from 'ming-ui';
 import excelCalcApi from 'src/api/excelCalc';
 import worksheetAjax from 'src/api/worksheet';
 import {
@@ -368,9 +369,9 @@ export default function ExcelCalcConfigDialog(props) {
     };
 
     if (((source && source.mappings) || []).length) {
-      Dialog.confirm({
+      Modal.confirm({
         title: _l('切换数据表'),
-        description: _l('切换数据表将清空已配置的映射，确定继续？'),
+        content: _l('切换数据表将清空已配置的映射，确定继续？'),
         onOk: apply,
       });
     } else {
@@ -391,9 +392,9 @@ export default function ExcelCalcConfigDialog(props) {
     };
 
     if (hasMappings) {
-      Dialog.confirm({
+      Modal.confirm({
         title: _l('切换 Sheet'),
-        description: _l('切换 Sheet 将清空所有映射配置，确定继续？'),
+        content: _l('切换 Sheet 将清空所有映射配置，确定继续？'),
         onOk: () => {
           resetMappings();
           doSwitch();
@@ -515,9 +516,9 @@ export default function ExcelCalcConfigDialog(props) {
 
   function handleClose() {
     if (dirty) {
-      Dialog.confirm({
+      Modal.confirm({
         title: _l('未保存的修改'),
-        description: _l('有未保存的修改，关闭将丢失，确定关闭？'),
+        content: _l('有未保存的修改，关闭将丢失，确定关闭？'),
         onOk: onClose,
       });
       return;
@@ -533,15 +534,15 @@ export default function ExcelCalcConfigDialog(props) {
     source && source.controls ? source.controls.filter(c => directionTypes.includes(c.type)) : [];
 
   return (
-    <Dialog
-      visible={visible}
+    <Modal
+      open={visible}
       width={dialogWidth}
       type="fixed"
       className="excelCalcConfigDialog"
       title={_l('配置模板')}
       footer={null}
-      bindEnterTriggerOk={false}
-      overlayClosable={false}
+      maskClosable={false}
+      styles={{ content: { padding: 0 }, body: { padding: 0 } }}
       onCancel={handleClose}
     >
       <div className="excelCalcLayout">
@@ -617,7 +618,7 @@ export default function ExcelCalcConfigDialog(props) {
           </div>
         </div>
       </div>
-    </Dialog>
+    </Modal>
   );
 }
 

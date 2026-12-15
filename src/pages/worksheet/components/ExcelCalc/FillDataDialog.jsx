@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { Dropdown, Dialog, LoadDiv } from 'ming-ui';
+import { Modal, Select } from 'ming-ui/antd-components';
+import { LoadDiv } from 'ming-ui';
 import excelCalcApi from 'src/api/excelCalc';
 import worksheetAjax from 'src/api/worksheet';
 import { COLOR_INPUT } from './config';
@@ -375,15 +376,15 @@ export default function FillDataDialog(props) {
   }
 
   return (
-    <Dialog
-      visible={visible}
+    <Modal
+      open={visible}
       width={dialogWidth}
       type="fixed"
       className="excelCalcConfigDialog"
       title={_l('填写数据')}
       footer={null}
-      bindEnterTriggerOk={false}
-      overlayClosable={false}
+      maskClosable={false}
+      styles={{ content: { padding: 0 }, body: { padding: 0 } }}
       onCancel={handleClose}
     >
       <div
@@ -444,13 +445,13 @@ export default function FillDataDialog(props) {
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
                   <div style={{ fontSize: 15, fontWeight: 500 }}>{_l('请选择本次填写使用的模板')}</div>
                   <div style={{ width: 320 }}>
-                    <Dropdown
-                      isAppendToBody
-                      border
-                      className="w100"
+                    <Select
+                      style={{ width: '100%' }}
+                      variant="outlined"
                       placeholder={_l('选择模板')}
-                      noData={_l('模板表中暂无模板记录')}
-                      data={templateOptions.map(o => ({ text: o.name, value: o.rowId }))}
+                      notFoundContent={_l('模板表中暂无模板记录')}
+                      getPopupContainer={() => document.body}
+                      options={templateOptions.map(o => ({ label: o.name, value: o.rowId }))}
                       onChange={handlePickTemplate}
                     />
                   </div>
@@ -470,7 +471,7 @@ export default function FillDataDialog(props) {
           )}
         </div>
       </div>
-    </Dialog>
+    </Modal>
   );
 }
 

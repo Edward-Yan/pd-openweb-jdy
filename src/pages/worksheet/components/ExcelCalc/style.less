@@ -1,20 +1,18 @@
 .excelCalcConfigDialog {
-  // ming-ui Dialog body 默认有 padding 且 body-content 固定 480px 高，这里全部接管
-  .mui-dialog-header {
+  // antd Modal（Dialog 已迁移至 ming-ui/antd-components）：content/body padding 已通过
+  // styles 归零，这里只接管 header 分隔与 body 高度（与旧 ming-ui Dialog 版本布局一致）
+  .ant-modal-header {
     padding: 16px 20px;
+    margin-bottom: 0;
     border-bottom: 1px solid var(--color-border-secondary);
   }
 
-  .mui-dialog-body {
+  .ant-modal-body {
     padding: 0;
     overflow: hidden;
     height: calc(100vh - 120px);
     min-height: 600px;
     box-sizing: border-box;
-
-    .mui-dialog-body-content {
-      height: 100%;
-    }
   }
 
   .excelCalcLayout {
@@ -231,7 +229,7 @@
       border-top: 1px solid var(--color-border-secondary);
       background: var(--color-background-primary);
 
-      .mui-btn {
+      .ant-btn {
         border-radius: 6px;
       }
     }

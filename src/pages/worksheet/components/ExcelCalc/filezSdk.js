@@ -138,12 +138,6 @@ function patchWorkbookDispatch(app) {
  */
 export async function mountTemplate(selector, initConfig) {
   const SDK = await loadSdk();
-
-  // SDK.mount 真实签名（从 sdk.js 反压缩源码确认）：
-  //   mount(initConfig, selectorString, action?, options?)
-  //   内部会：const m = document.querySelector(selectorString)
-  //   所以 selector 必须是字符串，不能传 DOM Element！
-
   // 清理之前 mount 残留的 iframe/form 残骸（超时或异常中断可能留下）
   const container = typeof selector === 'string' ? document.querySelector(selector) : selector;
 
@@ -257,21 +251,16 @@ export function normalizeRange(range) {
 
   let mergeRange = null;
 
-  try {
-    const merged = typeof range.getMergedRanges === 'function' ? range.getMergedRanges() : null;
+  const merged = typeof range.getMergedRanges === 'function' ? range.getMergedRanges() : null;
 
-    if (Array.isArray(merged) && merged.length) {
-      // 兼容返回 Range[] 或 {address} 两种形态；都失败时交由 rangeA1(row..endRow) 兜底
-      const first = merged[0];
+  if (Array.isArray(merged) && merged.length) {
+    const first = merged[0];
 
-      if (typeof first === 'string') mergeRange = first.toUpperCase();
-      else if (first && typeof first.getAddress === 'function') mergeRange = null;
-      else if (first && first.row != null) {
-        mergeRange = null; // 结构未知，PoC 后完善
-      }
+    if (typeof first === 'string') mergeRange = first.toUpperCase();
+    else if (first && typeof first.getAddress === 'function') mergeRange = null;
+    else if (first && first.row != null) {
+      mergeRange = null;
     }
-  } catch {
-    // ignore
   }
 
   return { range, sheetName, row, column, endRow, endColumn, mergeRange };
@@ -326,6 +315,7 @@ function unwrapCellValue(raw) {
  */
 async function resolveCellRange(app, sheetName, a1) {
   let sheet = await findSheet(app, sheetName);
+
   if (!sheet) {
     const sheets = await getSheets(app);
     sheet = await findSheet(app, sheetName);
@@ -333,12 +323,20 @@ async function resolveCellRange(app, sheetName, a1) {
       const hit = sheets.find(s => s.name === sheetName);
       sheet = (hit && hit.raw) || null;
     }
+
     if (!sheet && sheets.length) {
-      console.warn('[excelcalc] 工作表未找到：', sheetName, '文件实际工作表：', sheets.map(s => s.name));
+      console.warn(
+        '[excelcalc] 工作表未找到：',
+        sheetName,
+        '文件实际工作表：',
+        sheets.map(s => s.name),
+      );
     }
   }
+
   return { sheet, range: resolveRange(sheet, a1) };
 }
+
 /**
  * 读取单元格当前值（编辑器内存值，未保存的编辑也可读）。
  * SDK 调用可能挂起，带 5s 超时；失败/超时返回 null（调用方跳过该映射）。
@@ -358,13 +356,11 @@ export async function readCellValue(app, sheetName, a1) {
 
     // 取公式计算后的显示值：部署版 getValue() 发 bShowValue=false 返回公式原文（如 '=SUM(I4:I11)'），
     // getShowValue() 才返回计算后的显示值（sdk.js 源码确认）；无 getShowValue 时降级 getValue
-    const readPromise =
-      typeof range.getShowValue === 'function' ? range.getShowValue() : range.getValue();
+    const readPromise = typeof range.getShowValue === 'function' ? range.getShowValue() : range.getValue();
     const raw = await Promise.race([
       Promise.resolve(readPromise),
       new Promise((_, rej) => setTimeout(() => rej(new Error(`读取单元格 ${a1} 超时`)), 5000)),
     ]);
-
     return unwrapCellValue(raw);
   } catch (e) {
     console.warn('[excelcalc] 读取单元格值失败：', sheetName, a1, e);
@@ -488,11 +484,7 @@ export async function activateSheet(app, sheetName) {
  * - untrack(sheetName, a1)：从跟踪中移除（删除映射时调用方先用实时 Range 写白色）
  */
 export function createHighlighter(app) {
-  // key: `${sheetName}|${a1}` -> Range（拾取时的实时引用，仅用于还原为白色）
-  // 缓存旧 Range 的 setBackground 可能挂起并阻塞 SDK 事件派发链，故所有 SDK 调用均带超时保护
   const highlighted = new Map();
-
-  // 查表走缓存优先的 findSheet（getSheetByName 在部署实例上对部分 sheetName 会误返回 undefined）
   const getSheet = sheetName => findSheet(app, sheetName);
 
   // SDK 调用超时保护：挂起的调用不阻塞后续事件派发
@@ -529,12 +521,10 @@ export function createHighlighter(app) {
     return true;
   }
 
-  /** 从跟踪中移除（删除映射时调用方先用实时 Range 写白色）。 */
   function untrack(sheetName, a1) {
     highlighted.delete(`${sheetName}|${a1}`);
   }
 
-  /** 用调用方传入的实时 Range 写背景色（超时保护）。 */
   function setBackgroundOn(range, color) {
     return setBackground(range, color);
   }

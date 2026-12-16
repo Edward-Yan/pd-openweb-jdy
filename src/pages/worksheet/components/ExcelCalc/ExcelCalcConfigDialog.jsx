@@ -460,8 +460,6 @@ export default function ExcelCalcConfigDialog(props) {
         fieldName: m.controlName || null,
         controlId: m.controlId || null,
         controlType: m.controlType || null,
-        formula: null,
-        deps: null,
       })),
     };
   }
@@ -505,7 +503,7 @@ export default function ExcelCalcConfigDialog(props) {
     try {
       await excelCalcApi.saveTemplateConfig(buildSaveArgs());
       setDirty(false);
-      alert(_l('配置已保存，数据变更时将按模板公式自动计算'), 1);
+      alert(_l('配置已保存'), 1);
     } catch (e) {
       alert(e.message || _l('保存失败'), 2);
     } finally {

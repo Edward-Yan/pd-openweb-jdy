@@ -43,13 +43,6 @@ export function parseA1(a1) {
   return { col, row: parseInt(m[2], 10) };
 }
 
-/** 'C4' -> 'D4' 之类：行内右移 offset 列 */
-export function shiftCol(a1, offset) {
-  const p = parseA1(a1);
-  if (!p) return a1;
-  return `${colToLetter(p.col + offset)}${p.row}`;
-}
-
 /** 'C4:D4' -> 左上角锚点 'C4'；非法/单格返回原值 */
 export function anchorOfRange(a1OrRange) {
   return String(a1OrRange || '')
@@ -57,33 +50,11 @@ export function anchorOfRange(a1OrRange) {
     .toUpperCase();
 }
 
-/** 'C4:D4' -> 'C4:D4'；'C4' -> null（非区域） */
-export function rangePart(a1OrRange) {
-  const s = String(a1OrRange || '').toUpperCase();
-  return s.includes(':') ? s : null;
-}
-
 /** (row, col, endRow, endColumn) -> 'C4:D4'；单格返回 'C4' */
 export function rangeA1(row, col, endRow = row, endColumn = col) {
   const start = a1FromRowCol(Math.min(row, endRow), Math.min(col, endColumn));
   const end = a1FromRowCol(Math.max(row, endRow), Math.max(col, endColumn));
   return start === end ? start : `${start}:${end}`;
-}
-
-/** 判断 a1 是否落在区域内（含边界） */
-export function inRange(a1, range) {
-  const p = parseA1(anchorOfRange(a1));
-  if (!p || !range) return false;
-  const [start, end] = String(range).split(':');
-  const ps = parseA1(start);
-  const pe = parseA1(end || start);
-  if (!ps || !pe) return false;
-  return (
-    p.row >= Math.min(ps.row, pe.row) &&
-    p.row <= Math.max(ps.row, pe.row) &&
-    p.col >= Math.min(ps.col, pe.col) &&
-    p.col <= Math.max(ps.col, pe.col)
-  );
 }
 
 /** 两个区域是否相交（含重叠、包含） */

@@ -404,8 +404,8 @@ export async function writeCellValue(app, sheetName, a1, value) {
  * 部署实例（v8.3.1.0）对程序化保存不回 FileStatus 事件（实测 app.save() 永不 resolve、
  * 监听收不到事件），无法可靠观测保存完成 → 发出保存指令后固定等待 waitMs 再销毁
  * iframe：给小文件「上传 + 后端替换」留出时间（上传中途销毁会中断保存，导致末次
- * 编辑丢失），也不明显拖慢关闭。附件 fileId 的最终收敛由 FillDataDialog 关闭后的
- * 轮询合并保证（convergeAttachmentAfterClose）。
+ * 编辑丢失），也不明显拖慢关闭。附件 fileId 的最终收敛由 FillDataDialog 关闭前的
+ * waitAttachmentStable（轮询 save-status 等落库稳定）保证。
  *
  * @param {Application} app Filez 应用对象
  * @returns {Promise<boolean>} 固定等待后恒为 true（保存结果不可观测，失败不阻塞关闭）

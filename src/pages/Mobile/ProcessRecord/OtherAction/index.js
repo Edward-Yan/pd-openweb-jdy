@@ -38,6 +38,11 @@ export default class extends Component {
       content = _.find(opinions[5], { selected: true }).value;
     }
 
+    // 同意：无预设意见时默认填写「同意」
+    if (!content && props.action === 'pass') {
+      content = _l('同意');
+    }
+
     this.state = {
       backFlowNodesVisible: false,
       backFlowNodes,
@@ -451,6 +456,7 @@ export default class extends Component {
         </div>
         <div className="flexRow am-textarea-item">
           <Signature
+            autoFillLast
             ref={signature => {
               this.signature = signature;
             }}

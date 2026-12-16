@@ -512,6 +512,7 @@ export default class ProcessMatters extends Component {
             </div>
             {!!signatureApproveCards.length && (
               <Signature
+                autoFillLast
                 ref={signature => {
                   this.signature = signature;
                 }}

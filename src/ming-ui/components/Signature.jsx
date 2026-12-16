@@ -47,6 +47,8 @@ export default class Signature extends Component {
     signature: '',
     key: '',
     showButton: typeof this.props.showButton === 'undefined' ? true : this.props.showButton,
+    // [ADDED] 姓名生成的预览签名，确认时再上传
+    pendingUpload: false,
   };
 
   isComplete = true;
@@ -54,6 +56,10 @@ export default class Signature extends Component {
   componentDidMount() {
     setTimeout(() => {
       this.initCanvas();
+      // [ADDED] 审批场景：自动回填上次签名；无则用姓名生成预览
+      if (this.props.autoFillLast && !md.global.Account.isPortal) {
+        this.loadLastOrGenerate();
+      }
     }, 100);
   }
 
@@ -78,8 +84,8 @@ export default class Signature extends Component {
   };
 
   clear = () => {
-    this.signaturePad.clear();
-    this.setState({ isEdit: false, signature: '', key: '' }, () => {
+    this.signaturePad && this.signaturePad.clear();
+    this.setState({ isEdit: false, signature: '', key: '', pendingUpload: false }, () => {
       setTimeout(() => {
         this.initCanvas();
       }, 100);
@@ -93,8 +99,48 @@ export default class Signature extends Component {
   }
 
   saveSignature = (callback = () => {}, { getTokenFn } = {}) => {
-    const { signature, key } = this.state;
+    const { signature, key, pendingUpload } = this.state;
 
+    // [ADDED] 姓名预览签名：确认时上传 dataURL，再走原有 editSign / callback
+    if (pendingUpload && signature && String(signature).indexOf('data:') === 0) {
+      if (!this.isComplete) return;
+      this.isComplete = false;
+      (getTokenFn || getToken)([{ bucket: 4, ext: '.png' }])
+        .then(res => {
+          if (res.error) {
+            alert(res.error);
+            this.isComplete = true;
+            return;
+          }
+          const url = `${md.global.FileStoreConfig.uploadHost}/putb64/-1/key/${btoa(res[0].key)}`;
+          return axios
+            .post(url, signature.split(',')[1], {
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                Authorization: `UpToken ${res[0].uptoken}`,
+              },
+            })
+            .then(({ data }) => {
+              const { key: uploadedKey = '' } = data || {};
+              if (get(window, 'md.global.Account.accountId')) {
+                accountSettingAjax.editSign({ url: res[0].url });
+              }
+              this.setState({
+                signature: res[0].url,
+                key: uploadedKey,
+                pendingUpload: false,
+              });
+              callback({ bucket: 4, key: uploadedKey, url: res[0].url });
+              this.isComplete = true;
+            });
+        })
+        .catch(() => {
+          this.isComplete = true;
+        });
+      return;
+    }
+
+    // --- 原有逻辑 ---
     if (signature) {
       callback({ bucket: 4, key: key });
       return;
@@ -133,8 +179,62 @@ export default class Signature extends Component {
   getSignature = () => {
     accountSettingAjax.getSign().then(res => {
       if (!res.url) return alert(_l('暂无签名记录'), 3);
-      this.setState({ isEdit: false, signature: res.url, key: res.key });
+      this.setState({ isEdit: false, signature: res.url, key: res.key, pendingUpload: false });
     });
+  };
+
+  // ---------- [ADDED] 审批自动签名 ----------
+  getAccountName = () => {
+    return get(md, 'global.Account.fullname') || get(md, 'global.Account.fullName') || '';
+  };
+
+  /** 用当前用户姓名画预览签名（仅展示，确认时再上传） */
+  generateNameSignature = () => {
+    const name = (this.getAccountName() || '').trim();
+    if (!name) return;
+
+    const width = 400;
+    const height = 160;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#151515';
+    const fontSize = Math.max(28, Math.min(56, Math.floor((width - 40) / Math.max(name.length, 1))));
+    ctx.font = `${fontSize}px "KaiTi", "STKaiti", "楷体", "Songti SC", cursive, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, width / 2, height / 2);
+
+    this.setState({
+      isEdit: false,
+      signature: canvas.toDataURL('image/png'),
+      key: '',
+      pendingUpload: true,
+    });
+  };
+
+  /** 自动：有上次签名则回填，否则用姓名生成预览 */
+  loadLastOrGenerate = () => {
+    accountSettingAjax
+      .getSign()
+      .then(res => {
+        if (res && res.url) {
+          this.setState({
+            isEdit: false,
+            signature: res.url,
+            key: res.key,
+            pendingUpload: false,
+          });
+          return;
+        }
+        this.generateNameSignature();
+      })
+      .catch(() => {
+        this.generateNameSignature();
+      });
   };
 
   render() {
@@ -169,6 +269,7 @@ export default class Signature extends Component {
                       isEdit: false,
                       signature: get(files, '0.url'),
                       key: replace(files[0].url.replace(/\?.*$/, ''), `${md.global.FileStoreConfig.pictureHost}/`, ''),
+                      pendingUpload: false,
                     });
                     if (get(window, 'md.global.Account.accountId')) {
                       accountSettingAjax.editSign({ url: get(files, '0.url') });

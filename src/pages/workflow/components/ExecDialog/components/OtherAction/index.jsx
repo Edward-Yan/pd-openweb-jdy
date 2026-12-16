@@ -149,6 +149,11 @@ export default class OtherAction extends Component {
       }
     }
 
+    // 同意：无预设意见时默认填写「同意」
+    if (!content && props.action === 'pass') {
+      content = _l('同意');
+    }
+
     this.state = {
       content,
       backNodeId,
@@ -897,6 +902,7 @@ export default class OtherAction extends Component {
               {_l('签名')}
             </div>
             <Signature
+              autoFillLast
               showUploadFromMobile
               ref={signature => {
                 this.signature = signature;

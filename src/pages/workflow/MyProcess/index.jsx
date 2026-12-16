@@ -1058,6 +1058,7 @@ export default class MyProcess extends Component {
           <Fragment>
             <div className="mBottom5">{_l('签名')}</div>
             <Signature
+              autoFillLast
               showUploadFromMobile
               ref={signature => {
                 this.signature = signature;

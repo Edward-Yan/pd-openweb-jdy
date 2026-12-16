@@ -404,7 +404,7 @@ const Signature = props => {
       <Footer>
         {showLast && (
           <div className="colorPrimary hoverColorPrimaryDark pointer lastSignature" onClick={useLastSignature}>
-            {_l('使用上次签名')}
+            {_l('使用上次签名1')}
           </div>
         )}
         <GenScanUploadQr

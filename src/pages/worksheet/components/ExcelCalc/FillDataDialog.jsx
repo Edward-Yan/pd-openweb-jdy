@@ -212,10 +212,7 @@ export default function FillDataDialog(props) {
 
     const tick = () => {
       if (session !== pollSessionRef.current) return;
-      if (Date.now() - startedAt >= MAX_DURATION) {
-        console.log('[excelcalc][debug] 附件收敛轮询结束（超时）'); // TODO-DEBUG 附件预览竞态排查，验证后移除
-        return;
-      }
+      if (Date.now() - startedAt >= MAX_DURATION) return;
       excelCalcApi
         .getFilezSaveStatus({ worksheetId, rowId: recordId })
         .then(status => {
@@ -237,14 +234,10 @@ export default function FillDataDialog(props) {
               lastSeenSavedAt = savedAt;
               stableTicks = 0;
               fetchRowAndMergeAttachment();
-              console.log('[excelcalc][debug] 检测到附件新落库，合并最新引用 savedAt=', savedAt); // TODO-DEBUG 附件预览竞态排查，验证后移除
             } else {
               stableTicks += 1;
             }
-            if (stableTicks >= 2) {
-              console.log('[excelcalc][debug] 附件引用已收敛 耗时ms=', Date.now() - startedAt); // TODO-DEBUG 附件预览竞态排查，验证后移除
-              return;
-            }
+            if (stableTicks >= 2) return;
           }
           setTimeout(tick, POLL_INTERVAL);
         })
@@ -343,9 +336,7 @@ export default function FillDataDialog(props) {
       // ① 显式保存并固定等待：Filez 上传 → 后端保存回调同步替换记录附件（覆盖产生新 fileId）。
       // 等待只为「上传 + 替换」留出时间（上传中途销毁 iframe 会中断保存，导致末次编辑丢失）；
       // 新附件落库时间不可预期 → fileId 收敛由关闭后的落库信号轮询保证
-      const saveStart = Date.now();
       await saveDocument(appRef.current);
-      console.log('[excelcalc][debug] 保存等待结束 耗时ms=', Date.now() - saveStart); // TODO-DEBUG 附件预览竞态排查，验证后移除
 
       const newOldControl = [];
       for (const m of outputs.mappings) {
@@ -500,6 +491,18 @@ function toFieldValue(value, controlType) {
  */
 function toCellValue(value, controlType) {
   if (value === null || value === undefined || value === '') return null;
+  // 复杂控件（关联记录/附件等）的值在 GetRowByID 中以 JSON 字符串返回：先解析再提取显示值
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') return toCellValue(parsed, controlType);
+      } catch {
+        // 非 JSON 文本，按原文处理
+      }
+    }
+  }
   if (Array.isArray(value)) {
     const text = value
       .map(item => {

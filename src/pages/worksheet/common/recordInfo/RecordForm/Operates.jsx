@@ -1,7 +1,7 @@
 import React, { Component } from 'react';
 import _ from 'lodash';
 import PropTypes from 'prop-types';
-import ExcelCalcEntry, { buildConfigButton, buildFillButton, FillDataDialog } from 'src/pages/worksheet/components/ExcelCalc';
+import { buildFillButton, FillDataDialog } from 'src/pages/worksheet/components/ExcelCalc';
 import { preloadExcelAppConfig } from 'src/api/excelCalc';
 import RecordInfoContext from '../RecordInfoContext';
 import CustomButtonsAutoWidth from './CustomButtonsAutoWidth';
@@ -26,7 +26,6 @@ export default class Operates extends Component {
   state = {
     btnDisable: {},
     customBtns: [],
-    excelcalcVisible: false,
     fillVisible: false,
     // 当前应用的应用配置（PAGS 新架构，后端 GET /excel/app-config 读取）
     // config: [{ worksheetId, worksheetName, opType: 'excel'|'template', templateWorksheetId }]
@@ -124,14 +123,12 @@ export default class Operates extends Component {
     const { customBtns, btnDisable } = this.state;
     const { viewId, worksheetId, recordId, appId } = recordbase;
     const advancedSetting = _.get(view, 'advancedSetting') || {};
-    // 自定义 EXCEL 计算（PAGS 新架构）：当前工作表在应用配置中登记时，按 opType 注入对应按钮
-    // opType=template →「配置模板」；opType=excel →「填写数据」（弹框 P3 实现，当前占位提示）
-    const excelCalcEntry = this.state.excelcalcConfig.find(entry => entry.worksheetId === worksheetId);
-    const excelcalcBtns = !excelCalcEntry
-      ? []
-      : excelCalcEntry.opType === 'template'
-        ? [buildConfigButton(() => this.setState({ excelcalcVisible: true }))]
-        : [buildFillButton(() => this.setState({ fillVisible: true }))];
+    // 自定义 EXCEL 计算（PAGS 新架构）：详情头部仅保留「填写数据」入口（opType=excel）；
+    // 「配置模板」已移至网格行尾操作列（OperateButtons），详情不再注入
+    const excelCalcEntry = this.state.excelcalcConfig.find(
+      entry => entry.worksheetId === worksheetId && entry.opType === 'excel',
+    );
+    const excelcalcBtns = excelCalcEntry ? [buildFillButton(() => this.setState({ fillVisible: true }))] : [];
     if (iseditting) return <div className="flex" style={{ lineHeight: 1, overflowX: 'hidden' }}></div>;
     return (
       <React.Fragment>
@@ -164,28 +161,18 @@ export default class Operates extends Component {
             />
           </div>
         </div>
-        {excelcalcBtns.length > 0 && (
-          <React.Fragment>
-            <ExcelCalcEntry
-              visible={!!this.state.excelcalcVisible && excelCalcEntry.opType === 'template'}
-              worksheetId={worksheetId}
-              recordId={recordId}
-              appId={appId}
-              projectId={recordinfo.projectId}
-              onClose={() => this.setState({ excelcalcVisible: false })}
-            />
-            <FillDataDialog
-              visible={!!this.state.fillVisible && excelCalcEntry.opType === 'excel'}
-              worksheetId={worksheetId}
-              recordId={recordId}
-              appId={appId}
-              onClose={() => {
-                this.setState({ fillVisible: false });
-                // 输出回填已写库：详情表单从服务端重拉，避免显示旧值
-                reloadRecord && reloadRecord();
-              }}
-            />
-          </React.Fragment>
+        {excelCalcEntry && (
+          <FillDataDialog
+            visible={!!this.state.fillVisible}
+            worksheetId={worksheetId}
+            recordId={recordId}
+            appId={appId}
+            onClose={() => {
+              this.setState({ fillVisible: false });
+              // 输出回填已写库：详情表单从服务端重拉，避免显示旧值
+              reloadRecord && reloadRecord();
+            }}
+          />
         )}
       </React.Fragment>
     );

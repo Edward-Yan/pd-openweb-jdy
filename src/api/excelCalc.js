@@ -1,11 +1,11 @@
 /**
  * 后端（excel-calculator）接口根地址。
  *
- * 线上由 nginx 将 https://zttt.crecg-jt.com/excelapi/ 反代到后端服务（路径去掉 /excelapi 前缀），
+ * 线上由 nginx 将 https://zttt.crecg-jt.com/excelapi 反代到后端服务（路径去掉 /excelapi 前缀），
  * 当前本地联调直连本地后端 http://localhost:8787（后端 WebConfig 已放行 /excel/** 跨域）。
  * 与后端 @RequestMapping("/excel") 对齐：最终请求形如 {BASE}/template-config、{BASE}/filez/initconfig。
  */
-const API_BASE = 'https://zttt.crecg-jt.com/excelapi/';
+const API_BASE = 'https://zttt.crecg-jt.com/excelapi';
 // const API_BASE = 'http://localhost:8787';
 const BASE = `${API_BASE}/excel`;
 
@@ -135,7 +135,7 @@ const excelCalcApi = {
    * 返回该记录附件最近一次被保存回调覆盖的时间（epoch ms，从未保存过返回 0）。
    * FillDataDialog 关闭后据此检测「保存回调产生的新附件何时落库」，进而把
    * 最新附件引用合并进网格（行快照不保证携带，见 FillDataDialog.convergeAttachmentAfterClose）。
-   * @param {object} args { worksheetId, rowId }
+   * @param {object} args { worksheetId, docId }
    * @returns {Promise<{lastSavedAt: number}>}
    */
   getFilezSaveStatus(args, options = {}) {

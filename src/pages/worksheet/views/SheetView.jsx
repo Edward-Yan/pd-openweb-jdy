@@ -48,7 +48,7 @@ import {
   getSheetOperatesButtons,
   getSheetOperatesButtonsStyle,
 } from 'src/utils/worksheet';
-import { getExcelCalcGridFillButton } from '../components/ExcelCalc/config';
+import { getExcelCalcGridButtons } from '../components/ExcelCalc/config';
 import SheetContext from '../common/Sheet/SheetContext';
 import ColumnVisibilityControl from './components/ColumnVisibilityControl';
 import ToolBar from './HierarchyView/ToolBar';
@@ -507,12 +507,9 @@ class TableViewBase extends React.Component {
       printList,
     });
     operatesButtons = filterButtonBySheetSwitchPermit(operatesButtons, this.sheetSwitchPermit, view.viewId);
-    // ExcelCalc 二开注入：应用配置登记的数据表（opType=excel）行尾操作列追加「填写数据」
+    // ExcelCalc 二开注入：应用配置登记的表（模板表→配置模板 / 数据表→填写数据）行尾操作列追加按钮
     // （需与 OperateButtons 的渲染保持一致，否则列宽计算与整列显示判定会漏掉该按钮）
-    const excelCalcFillButton = getExcelCalcGridFillButton(appId, worksheetId);
-    if (excelCalcFillButton) {
-      operatesButtons = [...operatesButtons, excelCalcFillButton];
-    }
+    operatesButtons = [...operatesButtons, ...getExcelCalcGridButtons(appId, worksheetId)];
     return operatesButtons;
   };
 

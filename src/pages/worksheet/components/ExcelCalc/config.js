@@ -16,9 +16,9 @@ export const COLOR_OUTPUT = '#E2F0D9';
 
 /**
  * 允许作为输入映射的明道云控件类型（输入映射：打开填写时把数据记录字段值回填到单元格）
- * 2 文本 / 3 电话 / 6 数值 / 8 金额 / 15 日期 / 16 日期时间 / 36 检查框
+ * 2 文本 / 3 电话 / 6 数值 / 8 金额 / 15 日期 / 16 日期时间 / 29 关联记录（回填关联记录显示名）/ 36 检查框
  */
-export const INPUT_CONTROL_TYPES = [2, 3, 6, 8, 15, 16, 36];
+export const INPUT_CONTROL_TYPES = [2, 3, 6, 8, 15, 16, 29, 36];
 /** 允许作为输出映射的控件类型：2 文本 / 6 数值 / 8 金额 */
 export const OUTPUT_CONTROL_TYPES = [2, 6, 8];
 
@@ -43,6 +43,29 @@ export const CONFIG_BUTTON_ID = 'jdy_excelcalc_config';
 export const FILL_BUTTON_ID = 'jdy_excelcalc_fill';
 
 /**
+ * 「填写数据」完成标记：行内同名的检查框（type 36）控件被勾选后，隐藏该行的「填写数据」按钮。
+ * 各数据表按此命名约定建立「完成输入」列即可生效；改名需同步此处。
+ */
+export const FILL_LOCK_CONTROL_NAME = '完成输入';
+
+/**
+ * 行内「完成输入」检查框是否已勾选（网格行数据中检查框值以布尔或字符串 'true'/'false' 存储）。
+ * @param {Array} controls 工作表控件列表（SheetContext.controls）
+ * @param {object} row 网格行数据（键 = controlId）
+ */
+export function isFillLocked(controls, row) {
+  if (!row || !Array.isArray(controls)) return false;
+  const checkboxControls = controls.filter(c => c.type === 36);
+  if (!checkboxControls.length) return false;
+  return checkboxControls.some(c => {
+    const name = String(c.controlName || '').trim();
+    if (name !== FILL_LOCK_CONTROL_NAME) return false;
+    const value = row[c.controlId];
+    return value === true || value === 'true' || value === 1 || value === '1';
+  });
+}
+
+/**
  * 网格视图行尾操作列的「填写数据」注入按钮：
  * 应用配置缓存（进应用时预加载）命中 opType=excel 且 worksheetId 匹配才注入，否则返回 null。
  * onClick 由 OperateButtons 的 type 分支处理（打开 FillDataDialog）。
@@ -54,6 +77,32 @@ export function getExcelCalcGridFillButton(appId, worksheetId) {
   );
   if (!hit) return null;
   return buildFillButton(() => {});
+}
+
+/**
+ * 网格视图行尾操作列的「配置模板」注入按钮：
+ * 同 getExcelCalcGridFillButton，命中 opType=template 才注入，否则返回 null。
+ * onClick 由 OperateButtons 的 type 分支处理（打开 ExcelCalcConfigDialog）。
+ */
+export function getExcelCalcGridConfigButton(appId, worksheetId) {
+  const cached = getCachedExcelAppConfig(appId);
+  const hit = ((cached && cached.config) || []).find(
+    e => e.opType === 'template' && e.worksheetId === worksheetId,
+  );
+  if (!hit) return null;
+  return buildConfigButton(() => {});
+}
+
+/**
+ * 网格视图行尾操作列的 ExcelCalc 注入按钮集合：
+ * 每张表按 opType 至多注入一个按钮（模板表 → 配置模板 / 数据表 → 填写数据）。
+ * 供 OperateButtons（渲染）与 SheetView（列宽计算）共用，保证两处一致。
+ */
+export function getExcelCalcGridButtons(appId, worksheetId) {
+  const configButton = getExcelCalcGridConfigButton(appId, worksheetId);
+  if (configButton) return [configButton];
+  const fillButton = getExcelCalcGridFillButton(appId, worksheetId);
+  return fillButton ? [fillButton] : [];
 }
 
 /**

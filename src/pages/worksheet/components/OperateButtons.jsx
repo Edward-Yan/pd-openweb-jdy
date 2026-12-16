@@ -9,7 +9,13 @@ import { handleSystemPrintRecord, handleTemplateRecordPrint } from 'worksheet/co
 import SheetContext from 'worksheet/common/Sheet/SheetContext';
 import { handleCopyRecord, handleDeleteRecord, handleShareRecord } from 'worksheet/components/RecordOperate';
 import FillDataDialog from './ExcelCalc/FillDataDialog';
-import { FILL_BUTTON_ID, getExcelCalcGridFillButton } from './ExcelCalc/config';
+import ExcelCalcEntry from './ExcelCalc';
+import {
+  CONFIG_BUTTON_ID,
+  FILL_BUTTON_ID,
+  getExcelCalcGridButtons,
+  isFillLocked,
+} from './ExcelCalc/config';
 import {
   filterButtonBySheetSwitchPermit,
   getSheetOperatesButtons,
@@ -103,6 +109,8 @@ export default function OperateButtons({
   const [btnDisable, setBtnDisable] = useState({});
   // ExcelCalc「填写数据」：行尾操作列注入按钮点击后打开的记录 id
   const [fillRecordId, setFillRecordId] = useState(null);
+  // ExcelCalc「配置模板」：行尾操作列注入按钮点击后打开的记录 id（模板表）
+  const [configRecordId, setConfigRecordId] = useState(null);
   const conRef = useRef(null);
   const [width, setWidth] = useState(0);
   const [loading, setLoading] = useState(isInCard);
@@ -112,10 +120,12 @@ export default function OperateButtons({
     printList,
   });
   buttons = filterButtonBySheetSwitchPermit(buttons, sheetSwitchPermit, viewId, row);
-  // ExcelCalc 二开注入：应用配置登记的数据表（opType=excel）在行尾操作列追加「填写数据」
-  const excelCalcFillButton = getExcelCalcGridFillButton(appId, worksheetId);
-  if (excelCalcFillButton) {
-    buttons = [...buttons, excelCalcFillButton];
+  // ExcelCalc 二开注入：应用配置登记的表（模板表→配置模板 / 数据表→填写数据）在行尾操作列追加按钮
+  let excelCalcButtons = getExcelCalcGridButtons(appId, worksheetId);
+  // 行内「完成输入」检查框已勾选 → 该行填写已完成，隐藏「填写数据」按钮
+  excelCalcButtons = excelCalcButtons.filter(b => b.type !== FILL_BUTTON_ID || !isFillLocked(controls, row));
+  if (excelCalcButtons.length) {
+    buttons = [...buttons, ...excelCalcButtons];
   }
   if (_.isObject(status)) {
     const isCustomBtnDisabled = button => button.type === 'custom_button' && !status[`${recordId}-${button.btnId}`];
@@ -244,6 +254,9 @@ export default function OperateButtons({
                     });
                   } else if (button.type === FILL_BUTTON_ID) {
                     setFillRecordId(recordId);
+                  } else if (button.type === CONFIG_BUTTON_ID) {
+                    // ExcelCalc「配置模板」（模板表记录）
+                    setConfigRecordId(recordId);
                   } else if (button.type === 'print') {
                     worksheetAjax
                       .getPrintList({
@@ -299,6 +312,14 @@ export default function OperateButtons({
         recordId={fillRecordId}
         onUpdateRow={onUpdateRow}
         onClose={() => setFillRecordId(null)}
+      />
+      <ExcelCalcEntry
+        visible={!!configRecordId}
+        appId={appId}
+        worksheetId={worksheetId}
+        recordId={configRecordId}
+        projectId={projectId}
+        onClose={() => setConfigRecordId(null)}
       />
     </Wrapper>
   );

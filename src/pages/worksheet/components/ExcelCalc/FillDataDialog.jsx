@@ -15,9 +15,9 @@ const CONTAINER_ID = 'excelcalc-fill-container';
  * 流程：mode=fill 签发 initConfig → Filez 编辑（挂载后前端按输入映射读数据记录字段值
  * 直填到单元格，整表可编辑）→ 保存回调替换记录附件；
  * 关联模板字段为空（工作流未覆盖）时提供模板下拉兜底（选择后写回关联字段再打开）；
- * 关闭弹框时先显式保存文档（Filez 保存回调异步覆盖记录附件），再按输出映射读取
- * 单元格当前值回填到数据表对应字段；关闭后轮询收敛记录附件引用（新 fileId 产生
- * 于保存回调，行快照不保证携带，网格需合并最新附件值避免预览「数据不存在」）。
+ * 关闭弹框时先显式保存文档，再按输出映射读取单元格当前值回填到数据表对应字段；
+ * 关闭前轮询等待「附件落库稳定」（保存回调异步覆盖记录附件产生新 fileId，行快照
+ * 不保证携带），稳定后拉取最终行合并附件引用，确保附件预览不报「数据不存在」。
  */
 export default function FillDataDialog(props) {
   const { visible, worksheetId, recordId, appId, onClose, onUpdateRow = () => {} } = props;
@@ -35,8 +35,6 @@ export default function FillDataDialog(props) {
   const templateCtxRef = useRef(null);
   // 输出映射快照（关闭弹框时读值回填数据表）：{ sheetName, mappings: [{cell, controlId, controlType}] }
   const outputsRef = useRef(null);
-  // 关闭后附件收敛轮询的轮次守卫（弹框重新打开时使上一轮作废）
-  const pollSessionRef = useRef(0);
 
   const doCleanup = useCallback(() => {
     // 清理输入单元格高亮（还原白色）再卸载监听
@@ -172,95 +170,70 @@ export default function FillDataDialog(props) {
   }
 
   /**
-   * 关闭后收敛附件引用（后台轮询，不阻塞 UI）：
-   * Filez 的自动保存与关闭后的最终保存都经「文档服务 → 后端保存回调」异步覆盖记录附件，
-   * 产生新 fileId 且落库时间不可预期（文档服务保存链路可能延迟数十秒）；
-   * updateWorksheetRow 返回的行快照不携带附件新值 → 网格合并后点开附件预览会命中
-   * 已失效的旧 fileId（「数据不存在」，刷新页面才能恢复）。
-   *
-   * 收敛信号 = 后端保存回调落库时间（GET /filez/save-status）出现新增：
-   * 首轮立即按当前值合并（快速点击预览也拿到有效引用）；检测到新增落库即拉取最新行
-   * 合并附件引用，落库时间连续两次轮询不再推进即认为保存链路结束；
-   * 基线读取失败（后端未升级）时退化为只按当前值合并一次。
+   * 关闭前等待附件落库稳定（遮罩期间执行，关闭后不再有后台轮询）：
+   * 每 1s 轮询 save-status——
+   * - 检测到新增落库（lastSavedAt > 基线）：等落库时间连续 2 次不再推进 → 保存链路结束；
+   * - 始终无新增落库（如打开后未编辑）：连续 12 次（≈12s）才视为不会再有保存回调——
+   *   过早退出会在编辑器上传仍在进行时销毁 iframe，文档服务会话异常中断，
+   *   下次打开同一文档报「文件消息处理存在异常」（虽会自愈重载，仍应避免）；
+   * - 总超时 15s 兜底。
+   * @param {number} baseSavedAt 保存指令发出前的附件最近落库时间（epoch ms）
    */
-  function convergeAttachmentAfterClose(session, baseSavedAt) {
+  async function waitAttachmentStable(baseSavedAt) {
     const POLL_INTERVAL = 1000;
-    const MAX_DURATION = 60000;
+    const NO_SAVE_TICKS = 12;
+    const STABLE_TICKS = 2;
+    const MAX_DURATION = 15000;
     const startedAt = Date.now();
-    let firstTick = true;
     let lastSeenSavedAt = null;
     let stableTicks = 0;
+    let noSaveTicks = 0;
 
-    /** 拉取当前行并把最新附件值合并进网格（旧 fileId 被覆盖后预览会报「数据不存在」） */
-    function fetchRowAndMergeAttachment() {
-      return worksheetAjax
-        .getRowByID({ appId, worksheetId, rowId: recordId })
-        .then(rowRes => {
-          if (session !== pollSessionRef.current) return;
-          const receiveControls =
-            (rowRes && (rowRes.receiveControls || (rowRes.row && rowRes.row.receiveControls))) || [];
-          const attachControl = receiveControls.find(c => c.type === 14);
-          if (!attachControl) return;
-          const value =
-            typeof attachControl.value === 'string'
-              ? attachControl.value
-              : JSON.stringify(attachControl.value);
-          if (value) onUpdateRow({ [attachControl.controlId]: value });
-        })
-        .catch(() => {});
-    }
-
-    const tick = () => {
-      if (session !== pollSessionRef.current) return;
-      if (Date.now() - startedAt >= MAX_DURATION) {
-        console.log('[excelcalc][debug] 附件收敛轮询结束（超时）'); // TODO-DEBUG 附件预览竞态排查，验证后移除
-        return;
+    while (Date.now() - startedAt < MAX_DURATION) {
+      let savedAt = null;
+      try {
+        const status = await excelCalcApi.getFilezSaveStatus({ worksheetId, docId: recordId });
+        savedAt = (status && status.lastSavedAt) || 0;
+      } catch (e) {
+        // 状态查询失败：按无新增处理，累计宽限后结束等待
+        savedAt = null;
       }
-      excelCalcApi
-        .getFilezSaveStatus({ worksheetId, rowId: recordId })
-        .then(status => {
-          if (session !== pollSessionRef.current) return;
-          const savedAt = (status && status.lastSavedAt) || 0;
-          if (baseSavedAt == null) {
-            // 降级模式（基线读取失败，如后端未升级）：按当前值合并一次即停止
-            fetchRowAndMergeAttachment();
-            return;
-          }
-          if (firstTick) {
-            // 立即合并当前附件引用：行快照不含附件新值，尽早让网格拿到有效 fileId
-            firstTick = false;
-            lastSeenSavedAt = savedAt;
-            fetchRowAndMergeAttachment();
-          } else if (savedAt > baseSavedAt) {
-            if (savedAt !== lastSeenSavedAt) {
-              // 有新的保存回调落库 → 行附件已被覆盖，立刻合并最新引用
-              lastSeenSavedAt = savedAt;
-              stableTicks = 0;
-              fetchRowAndMergeAttachment();
-              console.log('[excelcalc][debug] 检测到附件新落库，合并最新引用 savedAt=', savedAt); // TODO-DEBUG 附件预览竞态排查，验证后移除
-            } else {
-              stableTicks += 1;
-            }
-            if (stableTicks >= 2) {
-              console.log('[excelcalc][debug] 附件引用已收敛 耗时ms=', Date.now() - startedAt); // TODO-DEBUG 附件预览竞态排查，验证后移除
-              return;
-            }
-          }
-          setTimeout(tick, POLL_INTERVAL);
-        })
-        .catch(() => {
-          if (session !== pollSessionRef.current) return;
-          setTimeout(tick, POLL_INTERVAL);
-        });
-    };
-    tick();
+      if (savedAt !== null && savedAt > baseSavedAt) {
+        if (savedAt !== lastSeenSavedAt) {
+          lastSeenSavedAt = savedAt;
+          stableTicks = 0;
+        } else {
+          stableTicks += 1;
+        }
+        if (stableTicks >= STABLE_TICKS) return;
+      } else {
+        noSaveTicks += 1;
+        if (noSaveTicks >= NO_SAVE_TICKS) return;
+      }
+      await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL));
+    }
+  }
+
+  /** 关闭前拉取最终行并合并附件引用：替换产生的新 fileId 必须进入网格/详情，否则附件预览报「数据不存在」 */
+  async function mergeFinalAttachmentRow() {
+    try {
+      const rowRes = await worksheetAjax.getRowByID({ appId, worksheetId, rowId: recordId });
+      const receiveControls =
+        (rowRes && (rowRes.receiveControls || (rowRes.row && rowRes.row.receiveControls))) || [];
+      const attachControl = receiveControls.find(c => c.type === 14);
+      if (!attachControl) return;
+      const value =
+        typeof attachControl.value === 'string' ? attachControl.value : JSON.stringify(attachControl.value);
+      if (value) onUpdateRow({ [attachControl.controlId]: value });
+    } catch (e) {
+      console.warn('[excelcalc] 关闭前合并最终附件行失败：', e);
+    }
   }
 
   async function init() {
     setPhase('loading');
     setErrorMsg('');
     setBackfilling(false); // 复位上次关闭遗留的回填状态（组件跨打开保持挂载，state 不会自动重置）
-    pollSessionRef.current += 1; // 使上一轮关闭后的附件收敛轮询作废
     try {
       if (!recordId) {
         setPhase('error');
@@ -318,60 +291,64 @@ export default function FillDataDialog(props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  /** 关闭弹框：先显式保存文档（保住末次编辑），读值回填数据表后关闭；关闭后按保存回调落库信号收敛附件引用 */
+  /** 关闭弹框：显式保存 → 读输出回填数据表 → 等附件落库稳定并合并最终行 → 关闭 */
   async function handleClose() {
     if (backfilling) return;
-    const session = ++pollSessionRef.current;
-    // 基线：任何后续「附件落库时间」新增都视为关闭后产生的新保存（显式保存 + 编辑器最终落库）
-    let baseSavedAt = null;
-    try {
-      const status = await excelCalcApi.getFilezSaveStatus({ worksheetId, rowId: recordId });
-      baseSavedAt = (status && status.lastSavedAt) || 0;
-    } catch (e) {
-      // 后端未升级/读取失败：converge 退化为按当前值合并一次的降级模式
-    }
     const outputs = outputsRef.current;
-    if (phase !== 'ready' || !appRef.current || !outputs || !outputs.mappings.length) {
-      doCleanup();
-      onClose();
-      convergeAttachmentAfterClose(session, baseSavedAt);
-      return;
-    }
+    const editorReady = phase === 'ready' && !!appRef.current;
+    const hasOutputs = editorReady && !!outputs && !!outputs.mappings.length;
 
     setBackfilling(true);
+    // 基线：保存指令发出前记录附件最近落库时间，此后新增落库都视为本次保存产生
+    let baseSavedAt = null;
     try {
-      // ① 显式保存并固定等待：Filez 上传 → 后端保存回调同步替换记录附件（覆盖产生新 fileId）。
-      // 等待只为「上传 + 替换」留出时间（上传中途销毁 iframe 会中断保存，导致末次编辑丢失）；
-      // 新附件落库时间不可预期 → fileId 收敛由关闭后的落库信号轮询保证
-      const saveStart = Date.now();
-      await saveDocument(appRef.current);
-      console.log('[excelcalc][debug] 保存等待结束 耗时ms=', Date.now() - saveStart); // TODO-DEBUG 附件预览竞态排查，验证后移除
+      const status = await excelCalcApi.getFilezSaveStatus({ worksheetId, docId: recordId });
+      baseSavedAt = (status && status.lastSavedAt) || 0;
+    } catch (e) {
+      // 后端未升级/读取失败：跳过稳定等待，仅按当前值合并一次
+    }
 
-      const newOldControl = [];
-      for (const m of outputs.mappings) {
-        const value = await readCellValue(appRef.current, outputs.sheetName, m.cell);
-        if (value === null || value === '') continue;
-        newOldControl.push({
-          controlId: m.controlId,
-          type: m.controlType || 2,
-          value: toFieldValue(value, m.controlType),
-        });
+    try {
+      if (editorReady) {
+        // ① 显式保存并固定等待：Filez 上传 → 后端保存回调同步替换记录附件（覆盖产生新 fileId）；
+        // 上传中途销毁 iframe 会中断保存，导致末次编辑丢失
+        await saveDocument(appRef.current);
       }
-      if (newOldControl.length) {
-        const res = await worksheetAjax.updateWorksheetRow({ appId, worksheetId, rowId: recordId, newOldControl });
-        // 回填成功后刷新：res.data 为更新后的完整行，交由外部合并进网格（与自定义动作执行后同款路径）
-        if (res && res.resultCode === 1 && res.data) {
-          onUpdateRow(res.data);
+      if (hasOutputs) {
+        // ② 读输出映射单元格当前值（iframe 销毁前读取）→ 回填数据表对应字段
+        const newOldControl = [];
+        for (const m of outputs.mappings) {
+          const value = await readCellValue(appRef.current, outputs.sheetName, m.cell);
+          if (value === null || value === '') continue;
+          newOldControl.push({
+            controlId: m.controlId,
+            type: m.controlType || 2,
+            value: toFieldValue(value, m.controlType),
+          });
+        }
+        if (newOldControl.length) {
+          const res = await worksheetAjax.updateWorksheetRow({ appId, worksheetId, rowId: recordId, newOldControl });
+          // 回填成功后刷新：res.data 为更新后的完整行，交由外部合并进网格（与自定义动作执行后同款路径）
+          if (res && res.resultCode === 1 && res.data) {
+            onUpdateRow(res.data);
+          }
         }
       }
     } catch (e) {
       console.warn('[excelcalc] 输出回填失败', e);
       alert(_l('输出数据回填失败：%0', (e && e.message) || _l('请稍后重试')), 2);
     }
+
+    if (editorReady) {
+      // ③ 等附件落库稳定（关闭后不再有后台轮询，必须关闭前把最终附件合并进行数据）
+      if (baseSavedAt != null) {
+        await waitAttachmentStable(baseSavedAt);
+      }
+      await mergeFinalAttachmentRow();
+    }
+
     doCleanup();
     onClose();
-    // ② 关闭后收敛附件引用（后台轮询；新 fileId 由保存回调异步落库）
-    convergeAttachmentAfterClose(session, baseSavedAt);
   }
 
   return (
@@ -500,6 +477,18 @@ function toFieldValue(value, controlType) {
  */
 function toCellValue(value, controlType) {
   if (value === null || value === undefined || value === '') return null;
+  // 复杂控件（关联记录/附件等）的值在 GetRowByID 中以 JSON 字符串返回：先解析再提取显示值
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') return toCellValue(parsed, controlType);
+      } catch {
+        // 非 JSON 文本，按原文处理
+      }
+    }
+  }
   if (Array.isArray(value)) {
     const text = value
       .map(item => {

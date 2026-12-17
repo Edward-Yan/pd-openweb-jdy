@@ -95,8 +95,12 @@ export default function CalendarEntrypoint() {
     document.documentElement.classList.add('AppCalendar');
     document.title = _l('日程');
 
-    if (window.location.search) {
-      window.history.replaceState('', '', `${window.location.pathname}${window.location.hash}`);
+    // 仅清理日程的一次性初始化参数（view/date/userID），保留 pheader、ch 等界面参数
+    const url = new URL(window.location.href);
+    ['view', 'date', 'userID'].forEach(key => url.searchParams.delete(key));
+
+    if (url.search !== window.location.search) {
+      window.history.replaceState('', '', `${url.pathname}${url.search}${url.hash}`);
     }
 
     return () => document.documentElement.classList.remove('AppCalendar');

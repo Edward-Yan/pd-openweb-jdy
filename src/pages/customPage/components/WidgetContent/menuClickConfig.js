@@ -30,6 +30,18 @@ const DEFAULT_MUTUAL_TRUST_CONFIG = {
 };
 
 /**
+ * OA 侧栏菜单名 → SSE num 字段
+ */
+export const OA_MENU_COUNT_KEYS = {
+  待办: 'todoCount',
+  待阅: 'unreadCount',
+  文书待办: 'docTodoCount',
+  文书待阅: 'docUnreadCount',
+  上级流程待办: 'superiorTodoCount',
+  待签收: 'toSignCount',
+};
+
+/**
  * IFrameConfigLoader —— 配置加载器
  *
  * 职责：
@@ -45,6 +57,8 @@ class IFrameConfigLoader {
   constructor() {
     this.menuIndex = {}; // menuAppId → menuConfig
     this.workflowIndex = {}; // appId → workflowConfig[]（同一 appId 可有多套配置，按 worksheetId 区分）
+    this.oaAppIds = new Set(); // exec-app-data-config 中出现的 OA 相关 appId
+    this.oaCountIndex = {}; // `${appId}__${worksheetId|menuAppId}` → todoCount 等
     this.mutualTrustConfig = null; // { sourceSystemId, targetSystemId }
     this._loadingPromise = null;
     this._cacheLoaded = false;
@@ -109,11 +123,14 @@ class IFrameConfigLoader {
   _applyConfigList(list) {
     const newMenuIndex = {};
     const newWorkflowIndex = {};
+    const newOaAppIds = new Set();
+    const newOaCountIndex = {};
     let newMutualTrustConfig = null;
 
     list.forEach(entry => {
       const appId = entry.appId;
       const cfg = entry.config || {};
+      if (appId) newOaAppIds.add(appId);
 
       // menu 配置 —— 用 appId + menuAppId 做复合 key，避免不同应用的 menuAppId 冲突
       // 兼容配置数据中 item.appId 与配置行 appId（entry.appId）不一致的情况：
@@ -122,12 +139,23 @@ class IFrameConfigLoader {
       menuList.forEach(item => {
         const fullUrl = this._resolveDetailUrl(item.detailUrl);
         const menuKeys = _.uniq([appId, item.appId].filter(Boolean));
+        const countKey = OA_MENU_COUNT_KEYS[item.menuName];
         menuKeys.forEach(effectiveAppId => {
+          newOaAppIds.add(effectiveAppId);
           newMenuIndex[`${effectiveAppId}__${item.menuAppId}`] = {
             ...item,
             appId: effectiveAppId,
             detailUrl: fullUrl,
           };
+          // 数量角标：按 worksheetId / menuAppId 都能命中侧栏项
+          if (countKey) {
+            if (item.worksheetId) {
+              newOaCountIndex[`${effectiveAppId}__${item.worksheetId}`] = countKey;
+            }
+            if (item.menuAppId) {
+              newOaCountIndex[`${effectiveAppId}__${item.menuAppId}`] = countKey;
+            }
+          }
         });
       });
 
@@ -138,6 +166,7 @@ class IFrameConfigLoader {
         const fullUrl = this._resolveDetailUrl(item.detailUrl);
         const wfKeys = _.uniq([appId, item.appId].filter(Boolean));
         wfKeys.forEach(effectiveAppId => {
+          newOaAppIds.add(effectiveAppId);
           if (!newWorkflowIndex[effectiveAppId]) {
             newWorkflowIndex[effectiveAppId] = [];
           }
@@ -164,6 +193,8 @@ class IFrameConfigLoader {
 
     this.menuIndex = newMenuIndex;
     this.workflowIndex = newWorkflowIndex;
+    this.oaAppIds = newOaAppIds;
+    this.oaCountIndex = newOaCountIndex;
     this.mutualTrustConfig = newMutualTrustConfig;
   }
 
@@ -204,6 +235,31 @@ class IFrameConfigLoader {
   getMutualTrustConfig() {
     return this.mutualTrustConfig || DEFAULT_MUTUAL_TRUST_CONFIG;
   }
+
+  /** 当前 appId 是否属于 OA 相关应用（出现在 exec-app-data-config 中） */
+  isOaRelatedApp(appId) {
+    if (!appId) return false;
+    return this.oaAppIds.has(appId);
+  }
+
+  /**
+   * 获取侧栏项对应的 SSE 数量字段名
+   * @param {string} appId
+   * @param {string} workSheetId
+   * @param {string} [workSheetName]
+   * @returns {string|null} todoCount / unreadCount / ...
+   */
+  getOaCountKey(appId, workSheetId, workSheetName) {
+    if (!appId) return null;
+    if (workSheetId && this.oaCountIndex[`${appId}__${workSheetId}`]) {
+      return this.oaCountIndex[`${appId}__${workSheetId}`];
+    }
+    // 兜底：按菜单名匹配（待办 / 待阅 / 文书待办 / 文书待阅）
+    if (workSheetName && OA_MENU_COUNT_KEYS[workSheetName]) {
+      return OA_MENU_COUNT_KEYS[workSheetName];
+    }
+    return null;
+  }
 }
 
 /** 单例实例，模块加载即启动 */
@@ -236,6 +292,36 @@ export async function getMenuConfigAsync(appId, menuAppId) {
  */
 export async function ensureIframeConfigLoaded() {
   return loader.ensureLoaded();
+}
+
+/**
+ * 判断 appId 是否为 OA 相关应用（异步，确保配置已加载）
+ * @param {string} appId
+ * @returns {Promise<boolean>}
+ */
+export async function isOaRelatedAppAsync(appId) {
+  await loader.ensureLoaded();
+  return loader.isOaRelatedApp(appId);
+}
+
+/**
+ * 判断 appId 是否为 OA 相关应用（同步，配置未就绪时返回 false）
+ * @param {string} appId
+ * @returns {boolean}
+ */
+export function isOaRelatedApp(appId) {
+  return loader.isOaRelatedApp(appId);
+}
+
+/**
+ * 获取侧栏项对应的 SSE 数量字段名
+ * @param {string} appId
+ * @param {string} workSheetId
+ * @param {string} [workSheetName]
+ * @returns {string|null}
+ */
+export function getOaCountKey(appId, workSheetId, workSheetName) {
+  return loader.getOaCountKey(appId, workSheetId, workSheetName);
 }
 
 /**

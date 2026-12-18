@@ -34,6 +34,7 @@ import {
 import { APP_ROLE_TYPE } from 'src/pages/worksheet/constants/enum';
 import { canEditApp, canEditData, isHaveCharge } from 'src/pages/worksheet/redux/actions/util.js';
 import { navigateTo } from 'src/router/navigateTo';
+import { disconnectOaSse, syncOaSseByAppId } from 'src/socket/oaSse';
 import { getTranslateInfo, setFavicon } from 'src/utils/app';
 import { emitter, getAppFeaturesVisible, pathCompletion } from 'src/utils/common';
 import { VersionProductType } from 'src/utils/enum';
@@ -177,6 +178,9 @@ let AppInfo = class AppInfo extends Component {
       safeLocalStorageSetItem('openedApps', JSON.stringify(openedApps.concat(appId)));
     }
 
+    // OA 相关应用按需连接 SSE
+    syncOaSseByAppId(appId, { client: 'pc' });
+
     emitter.addListener('CHANGE_THEME_MODE', this.handleChangeThemeMode);
     emitter.addListener('REFRESH_APP_DETAIL', this.getData);
   }
@@ -188,6 +192,8 @@ let AppInfo = class AppInfo extends Component {
 
       if (compareProps(this.props.match.params, prevProps.match.params, ['appId'])) {
         this.getData(this.props);
+        // 切换应用时同步 SSE（OA 应用连接，非 OA 断开）
+        syncOaSseByAppId(this.ids.appId, { client: 'pc' });
       }
 
       if (data.id === getIds(prevProps).appId) {
@@ -228,6 +234,8 @@ let AppInfo = class AppInfo extends Component {
 
     body && body.classList.remove('leftNavigationStyleWrap');
     this.props.clearAppDetail();
+    // 离开应用时断开 OA SSE
+    disconnectOaSse();
     emitter.removeListener('CHANGE_THEME_MODE', this.handleChangeThemeMode);
     delete window.updateAppGroups;
     emitter.removeListener('REFRESH_APP_DETAIL', this.getData);

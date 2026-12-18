@@ -8,7 +8,10 @@ import { Tooltip } from 'ming-ui/antd-components';
 import { getEmbedValue } from 'src/components/Form/core/formUtils/helper';
 import { transferValue } from 'src/pages/widgetConfig/widgetSetting/components/DynamicDefaultValue/util';
 import { canEditApp, canEditData } from 'src/pages/worksheet/redux/actions/util';
+import OaCountBadge from 'src/components/OaCountBadge';
+import { getOaNavCount, OA_SSE_COUNTS_EVENT } from 'src/socket/oaSse';
 import { getTranslateInfo } from 'src/utils/app';
+import { emitter } from 'src/utils/common';
 import { addBehaviorLog } from 'src/utils/project';
 import Drag from './Drag';
 import MoreOperation from './MoreOperation';
@@ -28,6 +31,19 @@ export default class WorkSheetItem extends Component {
     super(props);
     this.state = {};
   }
+
+  componentDidMount() {
+    emitter.addListener(OA_SSE_COUNTS_EVENT, this.handleOaCountsChange);
+  }
+
+  componentWillUnmount() {
+    emitter.removeListener(OA_SSE_COUNTS_EVENT, this.handleOaCountsChange);
+  }
+
+  handleOaCountsChange = () => {
+    this.forceUpdate();
+  };
+
   svgColor(isActive) {
     const { iconColor, currentPcNaviStyle, themeType } = this.props.appPkg;
     const darkColor = [1, 3].includes(currentPcNaviStyle) && !['light'].includes(themeType);
@@ -84,6 +100,7 @@ export default class WorkSheetItem extends Component {
     } = this.props;
     const { workSheetId, iconUrl, status, parentStatus, type, configuration = {}, urlTemplate, layerIndex } = appItem;
     const workSheetName = getTranslateInfo(appId, null, workSheetId).name || appItem.workSheetName;
+    const oaCount = getOaNavCount(appId, workSheetId, workSheetName);
     const isActive = activeSheetId === workSheetId;
     const { currentPcNaviStyle, displayIcon = '', hideFirstSection } = appPkg;
     const showIcon =
@@ -158,15 +175,17 @@ export default class WorkSheetItem extends Component {
           </div>
         )}
         <span
-          className={cx('name ellipsis Font14 mRight10', {
+          className={cx('name ellipsis Font14', {
             bold: isActive,
             pLeft8: !showIcon && layerIndex === 2 && [1].includes(currentPcNaviStyle),
+            mRight10: !oaCount,
           })}
           title={workSheetName}
           style={{ color: this.textColor(isActive) }}
         >
           {workSheetName}
         </span>
+        <OaCountBadge count={oaCount} className="mRight10" />
         {isNewOpen && (
           <Tooltip placement="bottom" title={_l('新页面打开')}>
             <Icon className="Font16 mRight10 mTop2 openIcon" icon="launch" />

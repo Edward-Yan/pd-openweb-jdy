@@ -378,7 +378,7 @@ Toolbar.Event = function () {
 
   // 删除全部成员
   $('#allOtherUserDel').on('click', function (event) {
-    history.replaceState('', '', 'home');
+    Toolbar.Calendar.clearInitQueryParams();
 
     // 清除所有 只留自己
     Toolbar.Comm.settings.otherUsers = [md.global.Account.accountId];
@@ -921,7 +921,7 @@ Toolbar.Export = {
       Toolbar.Comm.settings.otherUsers = [md.global.Account.accountId];
       Toolbar.Comm.settings.otherUsers.push(Toolbar.Comm.getQueryString('userID'));
       safeLocalStorageSetItem('otherUsers' + md.global.Account.accountId, Toolbar.Comm.settings.otherUsers.join(','));
-      history.replaceState('', '', 'home');
+      Toolbar.Calendar.clearInitQueryParams();
     }
 
     // 初始化执行

@@ -887,6 +887,18 @@ Calendar.Method = {
     $('#calendar').fullCalendar('refetchEvents');
   },
 
+  // 仅清理日程的一次性初始化参数（view/date/userID），保留 pheader、ch 等界面参数
+  clearInitQueryParams: function () {
+    var url = new URL(window.location.href);
+    ['view', 'date', 'userID'].forEach(function (key) {
+      url.searchParams.delete(key);
+    });
+
+    if (url.search !== window.location.search) {
+      window.history.replaceState('', '', url.pathname + url.search + url.hash);
+    }
+  },
+
   // 日程列表加载
   calendarList: function (startDate2, endDate2, isFirst, scrollTop) {
     calendarAjax
@@ -1034,6 +1046,7 @@ Calendar.Export = {
     }, 6000);
   },
   rememberClickRefresh: Calendar.Method.rememberClickRefresh,
+  clearInitQueryParams: Calendar.Method.clearInitQueryParams,
 };
 
 export default Calendar.Export;

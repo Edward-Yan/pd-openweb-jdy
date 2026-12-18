@@ -5,6 +5,7 @@ import _ from 'lodash';
 import { string } from 'prop-types';
 import { Icon } from 'ming-ui';
 import { navigateTo } from 'src/router/navigateTo';
+import { getAppFeaturesVisible } from 'src/utils/common';
 import CommonUserHandle from '../components/CommonUserHandle';
 import CoordinationIcon from '../components/CoordinationIcon';
 import HomepageIcon from '../components/HomepageIcon';
@@ -23,7 +24,8 @@ export default class NativeHeader extends Component {
   state = { indexSideVisible: false };
 
   shouldComponentUpdate(nextProps, nextState) {
-    return compareProps(this.state, nextState) || compareProps(this.props, nextProps, ['path']);
+    // location 变化时也要更新，保证 URL 上的 pheader 开关能即时生效
+    return compareProps(this.state, nextState) || compareProps(this.props, nextProps, ['path', 'location']);
   }
   switchIndexSideVisible = (visible = true) => {
     this.timer = setTimeout(() => {
@@ -32,6 +34,11 @@ export default class NativeHeader extends Component {
   };
 
   render() {
+    // 仅原生套件（动态/任务/日程/知识）响应 pheader=no，应用类页面不受影响
+    const { pheader } = getAppFeaturesVisible();
+
+    if (!pheader) return null;
+
     const { path } = this.props;
     const { indexSideVisible } = this.state;
     return (

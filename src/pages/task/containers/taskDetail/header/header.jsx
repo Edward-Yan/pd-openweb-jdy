@@ -111,6 +111,9 @@ class Header extends Component {
   };
 
   handleZtttIPC = () => {
+    // 仅中铁通通桌面端（Electron 内置浏览器）注入 window.electron，Web 端直接忽略
+    if (!window.electron?.send) return;
+
     const { taskId } = this.props;
     const { data } = this.props.taskDetails[taskId];
     const members = data.member || [];
@@ -375,14 +378,16 @@ class Header extends Component {
           <i className="Font16 icon-ok mRight5" />
           {_l('标记完成')}
         </div>
-        <div
-          className={cx('taskDetailStatusBtn colorPrimary borderColorPrimary mLeft15', {
-            taskDetailStatusBtnNo: !currentUserIsCharge && !currentUserIsMember,
-          })}
-          onClick={this.handleZtttIPC}
-        >
-          {'返回任务通'}
-        </div>
+        {window.isZtttClient && (
+          <div
+            className={cx('taskDetailStatusBtn colorPrimary borderColorPrimary mLeft15', {
+              taskDetailStatusBtnNo: !currentUserIsCharge && !currentUserIsMember,
+            })}
+            onClick={this.handleZtttIPC}
+          >
+            {'返回任务通'}
+          </div>
+        )}
 
         <div className="flex" />
 

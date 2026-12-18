@@ -80,9 +80,11 @@ const proxyConfigs = [
   { name: 'zttt_api', path: '/zttt_api/', replace: '', server: publishConfig.ztttApiServer },
   // OA 配置接口：专用代理至中铁交投 OA 后端（https://zttt.crecg-jt.com:18001/api），避免跨域。
   { name: 'oa_api', path: '/oa_api/', replace: '', server: publishConfig.oaApiServer },
-  { name: 'api', path: '/api/', replace: '/', server: publishConfig.apiServer },
-  { name: 'workflow_api', path: '/workflow_api/', replace: '', server: publishConfig.apiServer },
-  { name: 'report_api', path: '/report_api/', replace: '', server: publishConfig.apiServer },
+  { name: 'api', path: '/api/', replace: '/wwwapi/', server: publishConfig.apiServer },
+  // 生产网关的 workflow 服务实际路径为 /api/workflow/，dev 前缀 /workflow_api/ 需重写过去
+  { name: 'workflow_api', path: '/workflow_api/', replace: '/api/workflow/', server: publishConfig.apiServer },
+  // 生产网关的 report 服务实际路径为 /report/，dev 前缀 /report_api/ 需重写过去
+  { name: 'report_api', path: '/report_api/', replace: '/report/', server: publishConfig.apiServer },
   { name: 'integration_api', path: '/integration_api/', replace: '', server: publishConfig.apiServer },
   { name: 'data_pipeline_api', path: '/data_pipeline_api/', replace: '', server: publishConfig.apiServer },
   {

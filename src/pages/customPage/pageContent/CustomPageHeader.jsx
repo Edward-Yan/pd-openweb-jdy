@@ -245,7 +245,7 @@ export default function CustomPageHeader(props) {
   const isPublicShare = location.href.includes('public/page');
   const isEmbedPage = location.href.includes('embed/page');
   const isEmbed = location.href.includes('#embed');
-  const isClientUa = /zttt|Electron/i.test(window.navigator.userAgent);
+  const isClientUa = window.isZtttClient;
 
   const renderLinkageFiltersPopover = () => {
     const toArray = () => {

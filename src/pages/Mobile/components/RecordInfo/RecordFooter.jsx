@@ -352,7 +352,7 @@ export default class RecordFooter extends Component {
         appId,
         ownerName: _.get(safeParse(rowData.ownerid), '[0].fullname'),
         entityName: worksheetInfo.entityName,
-        url: publicShare ? shareLink : `/mobile/record/${appId}/${worksheetId}/${viewId}/${recordId}`,
+        url: publicShare ? shareLink : pathCompletion(`/mobile/record/${appId}/${worksheetId}/${viewId}/${recordId}`),
         public: publicShare,
       },
       //  mdItem{type=1, title, rowId, sheetId, viewId, appId, url, public, ownerName(拥有者姓名), entityName(实体名称 如"记录")}
@@ -707,7 +707,7 @@ export default class RecordFooter extends Component {
       appName: this.props.worksheetInfo?.appName || '',
       sheetName: this.props.worksheetInfo?.name || '',
     };
-    const shareHostUrl = `${process.env.NODE_ENV === 'development' ? 'https://jdy.crecg-jt.com:3443' : location.origin}`;
+    const shareHostUrl = `${process.env.NODE_ENV === 'development' ? 'https://jdy.crecg-jt.com' : location.origin}`;
     // const shareUrl = `${shareHostUrl}/app/${params.appId}/${params.groupId}/${params.worksheetId}/${params.viewId}`;//视图url
     // const shareUrl = getRecordLandUrl({
     //     appId: params.appId,

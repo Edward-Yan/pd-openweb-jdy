@@ -11,6 +11,7 @@ import BulletinBoard from 'src/pages/AppHomepage/Dashboard/BulletinBoard';
 import { MODULE_TYPES } from 'src/pages/AppHomepage/Dashboard/utils';
 import RegExpValidator from 'src/utils/expression';
 import { addBehaviorLog, getCurrentProject } from 'src/utils/project';
+import { disconnectOaSse } from 'src/socket/oaSse';
 import * as appActions from '../App/redux/actions';
 import SelectProject from '../components/SelectProject';
 import TabBar from '../components/TabBar';
@@ -48,6 +49,9 @@ class AppHome extends React.Component {
     this.getProject();
 
     window.addEventListener('popstate', this.closePage);
+
+    // 回到工作台时断开 OA SSE
+    disconnectOaSse();
 
     // 清除工作表滚动条高度
     this.props.updateAppScrollY(0);

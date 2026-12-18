@@ -17,8 +17,10 @@ import PortalUserSet from 'src/pages/PageHeader/components/PortalUserSet/index.j
 import { transferValue } from 'src/pages/widgetConfig/widgetSetting/components/DynamicDefaultValue/util';
 import { APP_ROLE_TYPE } from 'src/pages/worksheet/constants/enum.js';
 import { canEditApp } from 'src/pages/worksheet/redux/actions/util';
+import OaCountBadge from 'src/components/OaCountBadge';
+import { getOaNavCount, OA_SSE_COUNTS_EVENT, syncOaSseByAppId } from 'src/socket/oaSse';
 import { getTranslateInfo } from 'src/utils/app';
-import { getAppFeaturesVisible } from 'src/utils/common';
+import { emitter, getAppFeaturesVisible } from 'src/utils/common';
 import { isHistoryLayerPopstate } from 'src/utils/mobileNavigation';
 import { addBehaviorLog } from 'src/utils/project';
 import { AppPermissionsInfo } from '../components/AppPermissions';
@@ -103,13 +105,42 @@ class App extends Component {
     $('html').addClass('appListMobile');
     const { viewHideNavi } = _.get(this.props, 'appDetail.detail') || {};
     this.setState({ viewHideNavi });
+    // OA 相关应用按需连接 SSE
+    syncOaSseByAppId(params.appId, { client: 'pc' });
+    emitter.addListener(OA_SSE_COUNTS_EVENT, this.handleOaCountsChange);
     window.addEventListener('popstate', this.backDashboard);
   }
+
+  handleOaCountsChange = () => {
+    this.forceUpdate();
+  };
+
+  getSheetBaseName = (appId, item) => {
+    return getTranslateInfo(appId, null, item.workSheetId).name || item.workSheetName;
+  };
+
+  renderSheetName = (appId, item) => {
+    const baseName = this.getSheetBaseName(appId, item);
+    const oaCount = getOaNavCount(appId, item.workSheetId, baseName);
+    return (
+      <span className="valignWrapper">
+        <span className="ellipsis">{baseName}</span>
+        <OaCountBadge count={oaCount} />
+      </span>
+    );
+  };
 
   componentDidUpdate(prevProps, prevState) {
     const { appSection } = this.props.appDetail;
     const nextWorksheetId = this.props.match.params.worksheetId;
     const prevWorksheetId = prevProps.match.params.worksheetId;
+    const nextAppId = this.props.match.params.appId;
+    const prevAppId = prevProps.match.params.appId;
+
+    if (nextAppId !== prevAppId) {
+      // 切换应用时同步 SSE（OA 应用连接，非 OA 断开）
+      syncOaSseByAppId(nextAppId, { client: 'pc' });
+    }
 
     if (
       !this.isSetScrollTop &&
@@ -166,6 +197,8 @@ class App extends Component {
       modal = null;
     }
 
+    // 移动端会切到 customPage/recordList，不在此处断开 SSE
+    emitter.removeListener(OA_SSE_COUNTS_EVENT, this.handleOaCountsChange);
     window.removeEventListener('popstate', this.backDashboard);
   }
 
@@ -373,7 +406,7 @@ class App extends Component {
               }}
             >
               <div className="Font15 textPrimary ellipsis">
-                {getTranslateInfo(detail.id, null, item.workSheetId).name || item.workSheetName}
+                {this.renderSheetName(detail.id, item)}
               </div>
             </List.Item>
           );
@@ -467,7 +500,7 @@ class App extends Component {
                         size={detail.gridDisplayMode === 1 && screenWidth <= 600 ? 26 : 30}
                       />
                       <div className="name textPrimary">
-                        {getTranslateInfo(detail.id, null, v.workSheetId).name || v.workSheetName}
+                        {this.renderSheetName(detail.id, v)}
                       </div>
                     </div>
                   </div>
@@ -985,7 +1018,7 @@ class App extends Component {
           >
             {sheetList.map(item => (
               <TabBar.Item
-                title={getTranslateInfo(detail.id, null, item.workSheetId).name || item.workSheetName}
+                title={this.renderSheetName(detail.id, item)}
                 key={item.workSheetId}
                 icon={
                   <SvgIcon

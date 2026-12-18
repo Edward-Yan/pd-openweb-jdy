@@ -17,6 +17,7 @@ import SendToChatForMobile from 'src/pages/Mobile/components/RecordInfo/SendToCh
 import { addNewRecord } from 'src/pages/worksheet/redux/actions';
 import { updateHierarchyConfigLevel } from 'src/pages/worksheet/views';
 import { getShowViews } from 'src/pages/worksheet/views/util';
+import { syncOaSseByAppId } from 'src/socket/oaSse';
 import { getRequest, pathCompletion } from 'src/utils/common';
 import { mdAppResponse } from 'src/utils/project';
 import AppPermissions from '../components/AppPermissions';
@@ -68,6 +69,8 @@ let RecordList = class RecordList extends Component {
     }
 
     window.addEventListener('pageshow', this.handleCloseRecordModal);
+    // OA 相关应用按需连接 SSE
+    syncOaSseByAppId(_.get(this.props, 'match.params.appId'), { client: 'pc' });
   }
   getApp(props, extra = {}) {
     const { params } = props.match;
@@ -103,6 +106,10 @@ let RecordList = class RecordList extends Component {
         prevProps.emptySheetRows();
         prevProps.emptySheetControls();
         this.getApp(this.props);
+      }
+
+      if (newParams.appId !== params.appId) {
+        syncOaSseByAppId(newParams.appId, { client: 'pc' });
       }
     }
   }

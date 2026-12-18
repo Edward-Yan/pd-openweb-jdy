@@ -24,6 +24,7 @@ import {
 import { insertPortal } from 'src/pages/customPage/util';
 import { transferValue } from 'src/pages/widgetConfig/widgetSetting/components/DynamicDefaultValue/util';
 import store from 'src/redux/configureStore';
+import { syncOaSseByAppId } from 'src/socket/oaSse';
 import { getTranslateInfo } from 'src/utils/app';
 import { compatibleMDJS } from 'src/utils/project';
 import AppPermissions from '../components/AppPermissions';
@@ -124,6 +125,8 @@ let CustomPage = class CustomPage extends Component {
   componentDidMount() {
     this.getPage(this.props);
     this.getPageInfo(this.props);
+    // OA 相关应用按需连接 SSE
+    syncOaSseByAppId(_.get(this.props, 'match.params.appId'), { client: 'pc' });
 
     if (!window.isMingDaoApp) {
       workflowPushSoket();
@@ -138,6 +141,10 @@ let CustomPage = class CustomPage extends Component {
       if (newParams.worksheetId !== params.worksheetId) {
         this.getPage(this.props);
         this.getPageInfo(this.props);
+      }
+
+      if (newParams.appId !== params.appId) {
+        syncOaSseByAppId(newParams.appId, { client: 'pc' });
       }
     }
   }

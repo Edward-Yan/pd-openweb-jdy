@@ -23,6 +23,7 @@ ExcelCalcEntry.propTypes = {
   appId: PropTypes.string,
   projectId: PropTypes.string,
   onClose: PropTypes.func,
+  onUpdateRow: PropTypes.func,
 };
 
 export { buildConfigButton, buildFillButton } from './config';

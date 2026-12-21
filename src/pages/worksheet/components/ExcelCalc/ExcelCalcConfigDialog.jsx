@@ -43,7 +43,7 @@ function safeParse(text) {
  * 保存即把扁平 schema 的 configJson 覆盖写回当前模板记录。
  */
 export default function ExcelCalcConfigDialog(props) {
-  const { visible, worksheetId, recordId, appId, onClose } = props;
+  const { visible, worksheetId, recordId, appId, onClose, onUpdateRow = () => {} } = props;
 
   const [phase, setPhase] = useState('loading'); // loading | mounting | ready | empty | error
   const [errorMsg, setErrorMsg] = useState('');
@@ -53,6 +53,8 @@ export default function ExcelCalcConfigDialog(props) {
   const [pickMode, setPickMode] = useState(null); // input | output | null
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 本次打开期间是否保存过配置：关闭时据此刷新网格行（明道云侧「配置情况」等字段随 configJson 更新）
+  const savedRef = useRef(false);
   // Dialog 的 width 会被 parseInt 成 px，必须传数字（"90vw" 会变成 90px）
   const [dialogWidth] = useState(() => Math.max(1200, Math.round(window.innerWidth * 0.92)));
 
@@ -261,6 +263,7 @@ export default function ExcelCalcConfigDialog(props) {
   async function init() {
     setPhase('loading');
     setErrorMsg('');
+    savedRef.current = false; // 复位上次打开遗留的保存标记（组件跨打开保持挂载）
     try {
       if (!recordId) {
         setPhase('error');
@@ -502,6 +505,7 @@ export default function ExcelCalcConfigDialog(props) {
     setSaving(true);
     try {
       await excelCalcApi.saveTemplateConfig(buildSaveArgs());
+      savedRef.current = true;
       setDirty(false);
       alert(_l('配置已保存'), 1);
     } catch (e) {
@@ -511,17 +515,48 @@ export default function ExcelCalcConfigDialog(props) {
     }
   }
 
+  /**
+   * 关闭后重拉模板记录最新值并合并进网格（fire-and-forget，弹框先关闭不阻塞）：
+   * 保存配置只写后端的 configJson，明道云侧「配置情况」等字段随之更新，
+   * 但网格行快照不感知，不刷新则「已配置」标记要等手动刷新页面才出现。
+   */
+  function refreshRowAfterSave() {
+    const rowId = (template && template.rowId) || recordId;
+    if (!rowId) return;
+    worksheetAjax
+      .getRowByID({ appId, worksheetId, rowId })
+      .then(rowRes => {
+        const receiveControls =
+          (rowRes && (rowRes.receiveControls || (rowRes.row && rowRes.row.receiveControls))) || [];
+        const patch = {};
+        receiveControls.forEach(c => {
+          if (!c || !c.controlId || c.value === undefined) return;
+          // 网格行值为字符串（复杂控件为 JSON 串），与 FillDataDialog 合并附件行的处理一致
+          patch[c.controlId] = c.value === null ? '' : typeof c.value === 'string' ? c.value : JSON.stringify(c.value);
+        });
+        if (Object.keys(patch).length) onUpdateRow(patch);
+      })
+      .catch(e => console.warn('[excelcalc] 配置保存后刷新行失败：', e));
+  }
+
+  function closeDialog() {
+    onClose();
+    if (savedRef.current) {
+      refreshRowAfterSave();
+    }
+  }
+
   function handleClose() {
     if (dirty) {
       Dialog.confirm({
         title: _l('未保存的修改'),
         description: _l('有未保存的修改，关闭将丢失，确定关闭？'),
-        onOk: onClose,
+        onOk: closeDialog,
       });
       return;
     }
 
-    onClose();
+    closeDialog();
   }
 
   /* ==================== 渲染 ==================== */
@@ -625,4 +660,5 @@ ExcelCalcConfigDialog.propTypes = {
   recordId: PropTypes.string,
   appId: PropTypes.string,
   onClose: PropTypes.func,
+  onUpdateRow: PropTypes.func,
 };

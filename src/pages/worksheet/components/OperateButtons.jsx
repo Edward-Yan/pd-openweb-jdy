@@ -319,6 +319,7 @@ export default function OperateButtons({
         worksheetId={worksheetId}
         recordId={configRecordId}
         projectId={projectId}
+        onUpdateRow={onUpdateRow}
         onClose={() => setConfigRecordId(null)}
       />
     </Wrapper>

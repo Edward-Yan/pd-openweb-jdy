@@ -133,13 +133,24 @@ const excelCalcApi = {
   /**
    * Filez 保存回调状态：GET /excel/filez/save-status
    * 返回该记录附件最近一次被保存回调覆盖的时间（epoch ms，从未保存过返回 0）。
-   * FillDataDialog 关闭后据此检测「保存回调产生的新附件何时落库」，进而把
-   * 最新附件引用合并进网格（行快照不保证携带，见 FillDataDialog.convergeAttachmentAfterClose）。
+   * FillDataDialog 关闭前据此等待「保存回调产生的新附件落库稳定」，进而把
+   * 最新附件引用合并进网格（行快照不保证携带，见 FillDataDialog.waitAttachmentStable）。
    * @param {object} args { worksheetId, docId }
    * @returns {Promise<{lastSavedAt: number}>}
    */
   getFilezSaveStatus(args, options = {}) {
     return request('GET', '/filez/save-status', args, options);
+  },
+
+  /**
+   * 上报填写会话的人员列字段显示名：POST /excel/filez/save-meta
+   * 保存回调替换附件时按「附件名-人员显示名」重命名附件文件。
+   * 打开填写弹框时由 FillDataDialog 在输入回填阶段上报（值为关联记录控件的显示名）。
+   * @param {object} args { worksheetId, rowId, personName }
+   * @returns {Promise<{stashed: boolean}>}
+   */
+  stashSavePersonName(args, options = {}) {
+    return request('POST', '/filez/save-meta', args, options);
   },
 };
 

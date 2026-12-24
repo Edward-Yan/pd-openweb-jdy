@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import SelectOtherWorksheetDialog from 'src/pages/worksheet/components/SelectWorksheet/SelectOtherWorksheetDialog';
+import { getCachedExcelAppConfig } from 'src/api/excelCalc';
 
 /**
  * 数据选择器：选择本模板配置服务的目标数据表（可跨应用），
  * 关联关系随 configJson 存入模板记录（dataAppId/dataWorksheetId）。
+ * 应用下拉 = 当前用户有权限的应用 ∩ 执行应用配置表登记的应用。
  */
 export default function DataPicker({
+  appId,
   dataAppId,
   dataWorksheetId,
   dataWorksheetName,
@@ -18,6 +21,9 @@ export default function DataPicker({
   // SelectOtherWorksheetDialog 按组织过滤应用列表（参考 src/common/global.js 的 currentProjectId 兜底链）
   const projectId =
     localStorage.getItem('currentProjectId') || _.get(md, 'global.Account.projects[0].projectId') || '';
+  // 执行应用配置表登记的全部应用 id（进入配置弹框前 preloadExcelAppConfig 已缓存当前应用配置）
+  const cached = getCachedExcelAppConfig(appId);
+  const registeredAppIds = (cached && cached.registeredAppIds) || [];
 
   const openPicker = () => {
     if (!disabled) {
@@ -50,6 +56,7 @@ export default function DataPicker({
         <SelectOtherWorksheetDialog
           visible
           projectId={projectId}
+          filterAppIds={registeredAppIds}
           currentAppId={dataAppId || undefined}
           selectedAppId={dataAppId || undefined}
           selectedWorksheetId={dataWorksheetId || undefined}
@@ -71,6 +78,7 @@ export default function DataPicker({
 }
 
 DataPicker.propTypes = {
+  appId: PropTypes.string,
   dataAppId: PropTypes.string,
   dataWorksheetId: PropTypes.string,
   dataWorksheetName: PropTypes.string,

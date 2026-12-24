@@ -561,9 +561,12 @@ export default function ExcelCalcConfigDialog(props) {
 
   /* ==================== 渲染 ==================== */
 
-  const directionTypes = pickMode === 'output' ? OUTPUT_CONTROL_TYPES : INPUT_CONTROL_TYPES;
-  const filteredControls =
-    source && source.controls ? source.controls.filter(c => directionTypes.includes(c.type)) : [];
+  // 输入/输出面板各自按方向过滤候选字段，与拾取状态无关（否则进入输出拾取时，
+  // 输入映射已选的非输出类型字段会因不在候选列表中而回显为空）
+  const inputControls =
+    source && source.controls ? source.controls.filter(c => INPUT_CONTROL_TYPES.includes(c.type)) : [];
+  const outputControls =
+    source && source.controls ? source.controls.filter(c => OUTPUT_CONTROL_TYPES.includes(c.type)) : [];
 
   return (
     <Dialog
@@ -611,6 +614,7 @@ export default function ExcelCalcConfigDialog(props) {
             {source && (
               <React.Fragment>
                 <DataPicker
+                  appId={appId}
                   dataAppId={source.dataAppId}
                   dataWorksheetId={source.worksheetId}
                   dataWorksheetName={source.worksheetName}
@@ -621,7 +625,7 @@ export default function ExcelCalcConfigDialog(props) {
                 <MappingPanel
                   direction="input"
                   mappings={source.mappings.filter(m => m.direction === 'input')}
-                  controls={filteredControls}
+                  controls={inputControls}
                   pickMode={pickMode}
                   disabled={isBusy}
                   onStartPick={handleStartPick}
@@ -632,7 +636,7 @@ export default function ExcelCalcConfigDialog(props) {
                 <MappingPanel
                   direction="output"
                   mappings={source.mappings.filter(m => m.direction === 'output')}
-                  controls={filteredControls}
+                  controls={outputControls}
                   pickMode={pickMode}
                   disabled={isBusy}
                   onStartPick={handleStartPick}

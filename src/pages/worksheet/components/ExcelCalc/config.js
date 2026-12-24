@@ -43,26 +43,28 @@ export const CONFIG_BUTTON_ID = 'jdy_excelcalc_config';
 export const FILL_BUTTON_ID = 'jdy_excelcalc_fill';
 
 /**
- * 「填写数据」完成标记：行内同名的检查框（type 36）控件被勾选后，隐藏该行的「填写数据」按钮。
- * 各数据表按此命名约定建立「完成输入」列即可生效；改名需同步此处。
+ * 「填写数据」完成标记：行内名为「完成输入」的检查框（type 36）控件。
+ * 仅当数据表建立了此列且该行未勾选时才显示「填写数据」按钮（见 shouldShowFillButton）；
+ * 改名需同步此处。
  */
 export const FILL_LOCK_CONTROL_NAME = '完成输入';
 
 /**
- * 行内「完成输入」检查框是否已勾选（网格行数据中检查框值以布尔或字符串 'true'/'false' 存储）。
+ * 「填写数据」按钮是否显示：行内存在「完成输入」检查框、该字段在当前视图可见且未勾选才显示。
+ * 字段未建立 / 在视图中被隐藏 / 已勾选（该行填写完成）→ 不显示。
  * @param {Array} controls 工作表控件列表（SheetContext.controls）
  * @param {object} row 网格行数据（键 = controlId）
+ * @param {Array} hidedControlIds 当前视图隐藏字段 id 列表（view.controls）
+ * @returns {boolean} true = 显示按钮
  */
-export function isFillLocked(controls, row) {
+export function shouldShowFillButton(controls, row, hidedControlIds = []) {
   if (!row || !Array.isArray(controls)) return false;
-  const checkboxControls = controls.filter(c => c.type === 36);
-  if (!checkboxControls.length) return false;
-  return checkboxControls.some(c => {
-    const name = String(c.controlName || '').trim();
-    if (name !== FILL_LOCK_CONTROL_NAME) return false;
-    const value = row[c.controlId];
-    return value === true || value === 'true' || value === 1 || value === '1';
-  });
+  const lockControl = controls.find(
+    c => c.type === 36 && String(c.controlName || '').trim() === FILL_LOCK_CONTROL_NAME,
+  );
+  if (!lockControl || (hidedControlIds || []).includes(lockControl.controlId)) return false;
+  const value = row[lockControl.controlId];
+  return !(value === true || value === 'true' || value === 1 || value === '1');
 }
 
 /**

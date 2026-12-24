@@ -31,6 +31,7 @@ const DEFAULT_MUTUAL_TRUST_CONFIG = {
 
 /**
  * OA 侧栏菜单名 → SSE num 字段
+ * 同名菜单（如「待办任务」）用「父级/子级」区分，如 发文管理/待办任务
  */
 export const OA_MENU_COUNT_KEYS = {
   待办: 'todoCount',
@@ -39,7 +40,40 @@ export const OA_MENU_COUNT_KEYS = {
   文书待阅: 'docUnreadCount',
   上级流程待办: 'superiorTodoCount',
   待签收: 'toSignCount',
+  // 发文管理 / 收文管理 下的待办任务
+  '发文管理/待办任务': 'sendDocTodoCount',
+  '收文管理/待办任务': 'receiveTodoCount',
 };
+
+/**
+ * 解析菜单配置项对应的数量字段
+ * @param {object} item MENU_IFRAME_CONFIGS 条目
+ * @returns {string|null}
+ */
+export function resolveOaMenuCountKey(item = {}) {
+  if (item.countKey && typeof item.countKey === 'string') {
+    return item.countKey;
+  }
+  const name = item.menuName || '';
+  if (OA_MENU_COUNT_KEYS[name]) {
+    return OA_MENU_COUNT_KEYS[name];
+  }
+  const parent = item.parentName || item.groupName || item.sectionName || '';
+  if (parent && OA_MENU_COUNT_KEYS[`${parent}/${name}`]) {
+    return OA_MENU_COUNT_KEYS[`${parent}/${name}`];
+  }
+  // 待办任务：按 detailUrl 兜底区分发文 / 收文
+  if (name === '待办任务') {
+    const url = item.detailUrl || '';
+    if (/发文|sendDoc|dispatch|edocType=0|type=send/i.test(url)) {
+      return 'sendDocTodoCount';
+    }
+    if (/收文|receiveTodo|receipt|edocType=1|type=receive/i.test(url)) {
+      return 'receiveTodoCount';
+    }
+  }
+  return null;
+}
 
 /**
  * IFrameConfigLoader —— 配置加载器
@@ -139,7 +173,7 @@ class IFrameConfigLoader {
       menuList.forEach(item => {
         const fullUrl = this._resolveDetailUrl(item.detailUrl);
         const menuKeys = _.uniq([appId, item.appId].filter(Boolean));
-        const countKey = OA_MENU_COUNT_KEYS[item.menuName];
+        const countKey = resolveOaMenuCountKey(item);
         menuKeys.forEach(effectiveAppId => {
           newOaAppIds.add(effectiveAppId);
           newMenuIndex[`${effectiveAppId}__${item.menuAppId}`] = {
@@ -247,12 +281,17 @@ class IFrameConfigLoader {
    * @param {string} appId
    * @param {string} workSheetId
    * @param {string} [workSheetName]
+   * @param {string} [parentName] 父级分组名，如 发文管理 / 收文管理
    * @returns {string|null} todoCount / unreadCount / ...
    */
-  getOaCountKey(appId, workSheetId, workSheetName) {
+  getOaCountKey(appId, workSheetId, workSheetName, parentName) {
     if (!appId) return null;
     if (workSheetId && this.oaCountIndex[`${appId}__${workSheetId}`]) {
       return this.oaCountIndex[`${appId}__${workSheetId}`];
+    }
+    // 分组下同名菜单：发文管理/待办任务、收文管理/待办任务
+    if (workSheetName && parentName && OA_MENU_COUNT_KEYS[`${parentName}/${workSheetName}`]) {
+      return OA_MENU_COUNT_KEYS[`${parentName}/${workSheetName}`];
     }
     // 兜底：按菜单名匹配（待办 / 待阅 / 文书待办 / 文书待阅）
     if (workSheetName && OA_MENU_COUNT_KEYS[workSheetName]) {
@@ -318,10 +357,11 @@ export function isOaRelatedApp(appId) {
  * @param {string} appId
  * @param {string} workSheetId
  * @param {string} [workSheetName]
+ * @param {string} [parentName]
  * @returns {string|null}
  */
-export function getOaCountKey(appId, workSheetId, workSheetName) {
-  return loader.getOaCountKey(appId, workSheetId, workSheetName);
+export function getOaCountKey(appId, workSheetId, workSheetName, parentName) {
+  return loader.getOaCountKey(appId, workSheetId, workSheetName, parentName);
 }
 
 /**

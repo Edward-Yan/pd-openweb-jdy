@@ -119,9 +119,9 @@ class App extends Component {
     return getTranslateInfo(appId, null, item.workSheetId).name || item.workSheetName;
   };
 
-  renderSheetName = (appId, item) => {
+  renderSheetName = (appId, item, parentName) => {
     const baseName = this.getSheetBaseName(appId, item);
-    const oaCount = getOaNavCount(appId, item.workSheetId, baseName);
+    const oaCount = getOaNavCount(appId, item.workSheetId, baseName, parentName);
     return (
       <span className="valignWrapper">
         <span className="ellipsis">{baseName}</span>
@@ -406,7 +406,11 @@ class App extends Component {
               }}
             >
               <div className="Font15 textPrimary ellipsis">
-                {this.renderSheetName(detail.id, item)}
+                {this.renderSheetName(
+                  detail.id,
+                  item,
+                  level === 'level2' ? data.name || data.workSheetName : undefined,
+                )}
               </div>
             </List.Item>
           );
@@ -478,9 +482,9 @@ class App extends Component {
             <div className="sudokuWrapper flexRow alignItemsCenter">
               {v.workSheetInfo
                 .filter(item => (viewHideNavi && isCharge ? true : [1, 3].includes(item.status) && !item.navigateHide))
-                .map(v => (
+                .map(sheet => (
                   <div
-                    key={v.workSheetId}
+                    key={sheet.workSheetId}
                     className={cx('sudokuItemWrapper', {
                       sudokuWrapper16: detail.gridDisplayMode === 1 && screenWidth <= 600,
                       sudokuItemWrapperAutoWidth: screenWidth > 600,
@@ -489,18 +493,18 @@ class App extends Component {
                     <div
                       className="sudokuItem flexColumn valignWrapper"
                       onClick={() => {
-                        this.handleOpenSheet(data, v);
+                        this.handleOpenSheet(data, sheet);
                       }}
                     >
-                      {v.status === 2 && <Icon icon="public-folder-hidden" />}
+                      {sheet.status === 2 && <Icon icon="public-folder-hidden" />}
                       <SvgIcon
                         addClassName={detail.gridDisplayMode === 1 && screenWidth <= 600 ? 'mTop16' : 'mTop20'}
-                        url={v.iconUrl}
+                        url={sheet.iconUrl}
                         fill={detail.iconColor}
                         size={detail.gridDisplayMode === 1 && screenWidth <= 600 ? 26 : 30}
                       />
                       <div className="name textPrimary">
-                        {this.renderSheetName(detail.id, v)}
+                        {this.renderSheetName(detail.id, sheet, v.name || v.workSheetName)}
                       </div>
                     </div>
                   </div>

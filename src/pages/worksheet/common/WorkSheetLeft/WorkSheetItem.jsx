@@ -98,9 +98,19 @@ export default class WorkSheetItem extends Component {
       sheetListVisible,
       disableTooltip,
     } = this.props;
-    const { workSheetId, iconUrl, status, parentStatus, type, configuration = {}, urlTemplate, layerIndex } = appItem;
+    const {
+      workSheetId,
+      iconUrl,
+      status,
+      parentStatus,
+      type,
+      configuration = {},
+      urlTemplate,
+      layerIndex,
+      parentWorkSheetName,
+    } = appItem;
     const workSheetName = getTranslateInfo(appId, null, workSheetId).name || appItem.workSheetName;
-    const oaCount = getOaNavCount(appId, workSheetId, workSheetName);
+    const oaCount = getOaNavCount(appId, workSheetId, workSheetName, parentWorkSheetName);
     const isActive = activeSheetId === workSheetId;
     const { currentPcNaviStyle, displayIcon = '', hideFirstSection } = appPkg;
     const showIcon =

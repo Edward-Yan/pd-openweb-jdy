@@ -3,6 +3,8 @@ import { getOaCountKey, isOaRelatedAppAsync } from 'src/pages/customPage/compone
 import { emitter } from 'src/utils/common';
 
 export const OA_SSE_COUNTS_EVENT = 'OA_SSE_COUNTS';
+/** countUpdate 且当前在 OA 数量菜单时，通知刷新表格 */
+export const OA_SSE_COUNT_UPDATE_EVENT = 'OA_SSE_COUNT_UPDATE';
 
 const SSE_HOST = 'https://zttt.crecg-jt.com';
 const SSE_TIMEOUT_MS = 600000;
@@ -10,6 +12,38 @@ const SSE_TIMEOUT_MS = 600000;
 let currentAppId = null;
 let syncToken = 0;
 let oaCounts = null;
+
+/** 从当前路由解析 appId / worksheetId（自定义页 id 或工作表 id） */
+const getCurrentRouteIds = () => {
+  const path = location.pathname || '';
+  const patterns = [
+    /\/app\/([^/]+)\/([^/]+)\/([^/]+)/,
+    /\/mobile\/app\/([^/]+)\/([^/]+)\/([^/]+)/,
+    /\/mobile\/customPage\/([^/]+)\/([^/]+)\/([^/]+)/,
+    /\/mobile\/recordList\/([^/]+)\/([^/]+)\/([^/]+)/,
+  ];
+  for (let i = 0; i < patterns.length; i++) {
+    const m = path.match(patterns[i]);
+    if (m) {
+      return { appId: m[1], worksheetId: m[3] };
+    }
+  }
+  return { appId: currentAppId, worksheetId: null };
+};
+
+/**
+ * 若当前页是待办/待阅等带数量的 OA 菜单，则刷新表格数据
+ */
+const tryRefreshCurrentOaSheet = () => {
+  const { appId, worksheetId } = getCurrentRouteIds();
+  const effectiveAppId = appId || currentAppId;
+  if (!effectiveAppId || !worksheetId) return;
+  if (!getOaCountKey(effectiveAppId, worksheetId)) return;
+
+  emitter.emit(OA_SSE_COUNT_UPDATE_EVENT, { appId: effectiveAppId, worksheetId });
+  // 兼容直接打开的工作表视图
+  emitter.emit('RELOAD_SHEET_VIEW');
+};
 
 const parseSseData = raw => {
   let data = raw;
@@ -43,11 +77,15 @@ export const getOaCounts = () => oaCounts;
 
 /**
  * 获取侧栏项对应的 OA 数量（无则返回 null）
+ * @param {string} appId
+ * @param {string} workSheetId
+ * @param {string} [workSheetName]
+ * @param {string} [parentName] 父级分组名（发文管理 / 收文管理）
  */
-export const getOaNavCount = (appId, workSheetId, workSheetName) => {
+export const getOaNavCount = (appId, workSheetId, workSheetName, parentName) => {
   if (!oaCounts || !appId) return null;
 
-  const countKey = getOaCountKey(appId, workSheetId, workSheetName);
+  const countKey = getOaCountKey(appId, workSheetId, workSheetName, parentName);
   if (!countKey || oaCounts[countKey] == null || oaCounts[countKey] === '') {
     return null;
   }
@@ -56,7 +94,7 @@ export const getOaNavCount = (appId, workSheetId, workSheetName) => {
 
 const handleSsePayload = data => {
   console.log('[SSE]', data && data.event ? data.event : 'message', data);
-  // 首次 connected 写入初始数量；后续仅 countUpdate 才刷新
+  // 首次 connected 写入初始数量；后续仅 countUpdate 才刷新数量与表格
   const eventName = _.get(data, 'event');
   if (eventName !== 'countUpdate' && eventName !== 'connected') return;
 
@@ -69,7 +107,14 @@ const handleSsePayload = data => {
       docUnreadCount: num.docUnreadCount,
       superiorTodoCount: num.superiorTodoCount,
       toSignCount: num.toSignCount,
+      receiveTodoCount: num.receiveTodoCount,
+      sendDocTodoCount: num.sendDocTodoCount,
     });
+  }
+
+  // 处理后数量变更：若正在待办/待阅等页，及时刷新表格
+  if (eventName === 'countUpdate') {
+    tryRefreshCurrentOaSheet();
   }
 };
 

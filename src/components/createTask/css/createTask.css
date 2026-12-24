@@ -8,6 +8,9 @@
 .p82 {
   padding: 0 82px 0 116px;
 }
+.pr0{
+  padding-right: 0;
+}
 .pLeft26 {
   padding-left: 26px;
 }
@@ -337,6 +340,12 @@
 #taskMembersBox .createTaskLabel {
   top: 6px;
 }
+#taskViewersBox {
+  margin-top: 22px;
+}
+#taskViewersBox .createTaskLabel {
+  top: 6px;
+}
 .createTaskAddMemberBox .imgMemberBox .imgCharge,
 .createTaskAddMemberBox .imgMemberBox {
   width: 32px;
@@ -379,8 +388,20 @@
   cursor: pointer;
   margin-bottom: 11px;
 }
+.createTaskAddViewer {
+  font-size: 32px;
+  display: inline-block;
+  height: 32px;
+  vertical-align: top;
+  cursor: pointer;
+  margin-bottom: 11px;
+}
 .taskUpdateCharge:not(:hover),
 .createTaskAddMember:not(:hover) {
+  color: var(--color-text-tertiary) !important;
+}
+.taskUpdateCharge:not(:hover),
+.createTaskAddViewer:not(:hover) {
   color: var(--color-text-tertiary) !important;
 }
 #createTaskDate {

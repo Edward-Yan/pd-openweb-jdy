@@ -6,14 +6,16 @@ import { Icon, LoadDiv } from 'ming-ui';
 import { Tooltip } from 'ming-ui/antd-components';
 import homeAppApi from 'src/api/homeApp';
 import { navigateTo } from 'src/router/navigateTo';
+import { OA_SSE_COUNT_UPDATE_EVENT } from 'src/socket/oaSse';
 import { getTranslateInfo } from 'src/utils/app';
-import { browserIsMobile, pathCompletion } from 'src/utils/common';
+import { browserIsMobile, emitter, pathCompletion } from 'src/utils/common';
 import IframeModal from 'src/pages/customPage/components/WidgetContent/IframeModal';
 import { refreshSheet } from 'worksheet/redux/actions';
 import {
   buildDetailUrl,
   ensureIframeConfigLoaded,
   getMenuConfig,
+  getOaCountKey,
 } from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
 
 const Wrap = styled.div`
@@ -184,11 +186,23 @@ export function View(props) {
     const views = state?.sheet?.views;
     const view = base && views ? _.find(views, { viewId: base.viewId }) || views[0] : null;
     if (ref && view) {
-      ref.dispatch(refreshSheet(view, {}));
+      ref.dispatch(refreshSheet(view, { noLoading: true }));
     } else {
       setRefreshKey(k => k + 1);
     }
   };
+
+  // SSE countUpdate：当前为待办/待阅等带数量菜单时，刷新表格
+  useEffect(() => {
+    const onOaCountUpdate = () => {
+      if (!getOaCountKey(appId, currentMenuAppId)) return;
+      refreshSingleView();
+    };
+    emitter.addListener(OA_SSE_COUNT_UPDATE_EVENT, onOaCountUpdate);
+    return () => {
+      emitter.removeListener(OA_SSE_COUNT_UPDATE_EVENT, onOaCountUpdate);
+    };
+  }, [appId, currentMenuAppId]);
 
   // 首次挂载时等待配置加载，再判断是否命中 iframe 菜单
   useEffect(() => {

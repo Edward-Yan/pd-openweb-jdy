@@ -70,6 +70,7 @@ export default function WorkSheetGroup(props) {
         appItem={{
           ...item,
           parentId: workSheetId,
+          parentWorkSheetName: workSheetName,
           parentStatus: status,
           layerIndex: layerIndex + 1,
           isAppItem: item.type !== 2,

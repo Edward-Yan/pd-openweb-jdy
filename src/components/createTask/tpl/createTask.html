@@ -43,17 +43,23 @@
     />
 </div>
 <div class="boxSizing p82 pRight26 relative Font14 taskUpdateChargeMain">
-    <div class="createTaskLabel">{{=_l('负责人')}}</div>
+    <div class="createTaskLabel">{{=_l('指派人')}}</div>
     {{var charge = it.ChargeArray[0]; }}
     <span id="taskUserBox" class="circle" data-id="{{=charge.accountId }}">
-        <img src="{{=charge.avatar }}" class="imgWidth" alt="{{=_l('负责人头像') }}" />
+        <img src="{{=charge.avatar }}" class="imgWidth" alt="{{=_l('指派人头像') }}" />
     </span>
     <span class="taskUpdateCharge icon-task-folder-charge pointer colorPrimary" id="taskUpdateCharge"></span>
 </div>
 <div class="boxSizing p82 pRight26 relative Font14 Hidden" id="taskMembersBox">
-    <div class="createTaskLabel">{{=_l('任务参与者')}}</div>
+    <div class="createTaskLabel">{{=_l('主要负责人')}}</div>
     <span class="createTaskAddMemberBox">
         <i class="icon-task-add-member-circle createTaskAddMember colorPrimary"></i>
+    </span>
+</div>
+<div class="boxSizing p82 pRight26 relative Font14 Hidden" id="taskViewersBox">
+    <div class="createTaskLabel">{{=_l('任务参与者')}}</div>
+    <span class="createTaskAddMemberBox">
+        <i class="icon-task-add-member-circle createTaskAddViewer colorPrimary"></i>
     </span>
 </div>
 <div class="boxSizing p82 pRight26 relative Font14 {{=it.Deadlines ? '' : 'Hidden'}}" id="createTaskDate">
@@ -80,8 +86,9 @@
     >
     <div id="Attachment_updater_createTask"></div>
 </div>
-<div class="boxSizing p82 relative taskTabs Font14" id="taskTabs">
-    <span data-type="member" class="borderColorPrimary colorPrimary">{{=_l('任务参与者')}}</span>
+<div class="boxSizing p82 relative taskTabs Font14 pr0" id="taskTabs">
+    <span data-type="member" class="borderColorPrimary colorPrimary">{{=_l('主要负责人')}}</span>
+    <span data-type="viewer" class="borderColorPrimary colorPrimary">{{=_l('任务参与者')}}</span>
     {{?!it.Deadlines}}<span data-type="date" class="borderColorPrimary colorPrimary">{{=_l('设置时间')}}</span>{{?}}
     {{?!it.Description}}<span data-type="desc" class="borderColorPrimary colorPrimary">{{=_l('描述和附件')}}</span>{{?}}
 </div>

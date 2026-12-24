@@ -49,6 +49,7 @@ var CreateTask = function (opts) {
       },
     ], // 示例：[{accountId:'9b0480ad-cdb3-4833-9d64-cdbef48f2785',fullname:'lio.wang'，avatar："头像"}] 任务负责人
     MemberArray: [], // 示例：[{accountId:'9b0480ad-cdb3-4833-9d64-cdbef48f2785',fullname:'lio.wang'，avatar}]//任务成员
+    ViewerArray: [], // 示例：[{accountId:'...', fullname:'...', avatar}] 任务参与者
     createTaskAttachments: {
       attachmentData: [],
       kcAttachmentData: [],
@@ -157,6 +158,9 @@ $.extend(CreateTask.prototype, {
     // 成员模块方法初始化
     _this.membersInit();
 
+    // 任务参与者模块方法初始化
+    _this.viewersInit();
+
     // 初始化附件
     _this.initAttachmentEvent();
 
@@ -175,6 +179,10 @@ $.extend(CreateTask.prototype, {
       switch (type) {
         case 'member':
           $('#taskMembersBox').removeClass('Hidden');
+          $this.remove();
+          break;
+        case 'viewer':
+          $('#taskViewersBox').removeClass('Hidden');
           $this.remove();
           break;
         case 'date':
@@ -262,6 +270,13 @@ $.extend(CreateTask.prototype, {
         var avatar = user && user.accountId === accountId ? user.avatar : $this.find('.imgWidth').attr('src');
         var ext = {};
         if (type === 2) ext['data-id'] = accountId;
+        // 任务参与者使用 createTaskViewer，其余成员仍用 createTaskMember
+        var memberClass =
+          type === 2
+            ? $this.closest('#taskViewersBox').length
+              ? 'createTaskViewer circle'
+              : 'createTaskMember circle'
+            : '';
         const root = createRoot(ele);
         root.render(
           <UserCard sourceId={accountId} disabled={accountId === 'user-undefined'}>
@@ -271,7 +286,7 @@ $.extend(CreateTask.prototype, {
                   <i className="icon-delete Icon"></i>
                 </span>
               )}
-              <img src={avatar} className={`imgWidth ${type === 2 ? 'createTaskMember circle' : ''}`} {...ext} />
+              <img src={avatar} className={`imgWidth ${memberClass}`} {...ext} />
             </span>
           </UserCard>,
         );
@@ -487,6 +502,14 @@ $.extend(CreateTask.prototype, {
             }
           });
 
+          // 如果是任务参与者移除
+          $('.createTaskAddMemberBox .createTaskViewer').each(function () {
+            var $this = $(this);
+            if ($this.attr('data-id') === uid) {
+              $this.parents('.imgMemberBox').remove();
+            }
+          });
+
           if (oldUid !== 'user-undefined') {
             var member = '';
             member += '<span class="imgMemberBox" data-id="' + oldUid + '">';
@@ -594,6 +617,10 @@ $.extend(CreateTask.prototype, {
         $('.createTaskAddMemberBox .createTaskMember').each(function () {
           existsIds.push($(this).attr('data-id'));
         });
+        // 页面上已经存在的任务参与者
+        $('.createTaskAddMemberBox .createTaskViewer').each(function () {
+          existsIds.push($(this).attr('data-id'));
+        });
 
         // 负责人
         existsIds.push($('#taskUserBox').attr('data-id'));
@@ -656,6 +683,142 @@ $.extend(CreateTask.prototype, {
           },
           selectCb: function (users) {
             updateMemberFun(users);
+          },
+        });
+      },
+    });
+  },
+
+  // 任务参与者模块方法初始化
+  viewersInit: function () {
+    var settings = this.settings;
+    var viewerList = '';
+    var newViewer = [];
+    var viewerArr = settings.ViewerArray || [];
+    var has;
+    var i;
+    var _that = this;
+    var newViewerCheckFun = function (index, item) {
+      if (item.accountId === viewerArr[i].accountId) {
+        has = true;
+        return false;
+      }
+    };
+
+    for (i = 0; i < viewerArr.length; i++) {
+      has = false;
+      if (newViewer.length > 0) {
+        $.each(newViewer, newViewerCheckFun);
+        if (!has) {
+          newViewer.push(viewerArr[i]);
+        }
+      } else {
+        newViewer.push(viewerArr[i]);
+      }
+    }
+
+    if (newViewer.length) {
+      for (i = 0; i < newViewer.length; i++) {
+        if (newViewer[i].accountId && $('#taskUserBox').attr('data-id') != newViewer[i].accountId) {
+          viewerList += '<span class="imgMemberBox" data-id="' + newViewer[i].accountId + '">';
+          viewerList += '<span class="removeTaskMember circle"><i class="icon-delete Icon"></i></span>';
+          viewerList +=
+            '<img class="createTaskViewer circle imgWidth" data-id="' +
+            newViewer[i].accountId +
+            '" src="' +
+            newViewer[i].avatar +
+            '" />';
+          viewerList += '</span>';
+        }
+      }
+    }
+
+    $('#taskViewersBox .createTaskAddViewer').before(viewerList);
+
+    if (viewerList) {
+      $('#taskViewersBox').removeClass('Hidden');
+      $('#taskTabs span[data-type=viewer]').remove();
+    }
+
+    // 移除任务参与者
+    $('#taskViewersBox').on('click', '.imgMemberBox .removeTaskMember', function () {
+      $(this).parents('.imgMemberBox').remove();
+    });
+
+    // 添加任务参与者
+    $('#taskViewersBox .createTaskAddViewer').on({
+      click: function () {
+        var _this = $(this);
+        var existsIds = [];
+        // 已选任务参与者
+        $('#taskViewersBox .createTaskViewer').each(function () {
+          existsIds.push($(this).attr('data-id'));
+        });
+        // 已选主要负责人
+        $('#taskMembersBox .createTaskMember').each(function () {
+          existsIds.push($(this).attr('data-id'));
+        });
+        // 指派人
+        existsIds.push($('#taskUserBox').attr('data-id'));
+
+        var updateViewerFun = function (users) {
+          viewerList = '';
+          var isExistes;
+          var accountId = '';
+          var existsIdsCheckFun = function (index, id) {
+            if (id.split('MD_SpecialAccounts')[0] === accountId.split('MD_SpecialAccounts')[0]) {
+              if (!users[i].accountId) {
+                $('#taskViewersBox .imgMemberBox[data-id=' + id + ']')
+                  .attr('data-id', accountId)
+                  .find('.createTaskViewer')
+                  .attr({ 'data-id': accountId, src: users[i].avatar });
+              }
+
+              isExistes = true;
+              return false;
+            }
+          };
+
+          for (i = 0; i < users.length; i++) {
+            isExistes = false;
+            accountId = users[i].accountId || users[i].account + 'MD_SpecialAccounts' + users[i].fullname;
+            $.each(existsIds, existsIdsCheckFun);
+
+            if (!isExistes) {
+              viewerList += '<span class="imgMemberBox" data-id="' + accountId + '">';
+              viewerList += '<span class="removeTaskMember circle "><i class="icon-delete Icon"></i></span>';
+              viewerList +=
+                '<img class="createTaskViewer circle imgWidth" data-id="' +
+                accountId +
+                '" src="' +
+                users[i].avatar +
+                '" />';
+              viewerList += '</span>';
+            }
+          }
+
+          $('#taskViewersBox .createTaskAddViewer').before(viewerList);
+          _that.updateUserCard(users[0]);
+        };
+
+        quickSelectUser(_this[0], {
+          sourceId: '',
+          projectId: settings.ProjectID,
+          zIndex: 20000,
+          selectedAccountIds: existsIds,
+          offset: {
+            top: 27,
+            left: 0,
+          },
+          SelectUserSettings: {
+            selectedAccountIds: existsIds,
+            projectId: CreateTask.Motheds.checkIsProject(settings.ProjectID) ? settings.ProjectID : '',
+            callback: function (users) {
+              updateViewerFun(users);
+            },
+          },
+          selectCb: function (users) {
+            updateViewerFun(users);
           },
         });
       },
@@ -901,6 +1064,7 @@ CreateTask.Motheds = {
     var toUserID = $('#taskUserBox').attr('data-id');
     var stageId = $('#folderStage').val().trim();
     var members = [];
+    var viewers = [];
     var specialAccounts = {};
 
     // 成员
@@ -912,6 +1076,15 @@ CreateTask.Motheds = {
         specialAccounts[accountId[0]] = accountId[1];
       } else {
         members.push(accountId);
+      }
+    });
+
+    // 任务参与者（创建成功后通过 webAddMembersToTask type:2 添加）
+    $('.createTaskAddMemberBox .createTaskViewer').each(function () {
+      var accountId = $(this).attr('data-id');
+      if (!accountId) return;
+      if (accountId.indexOf('MD_SpecialAccounts') < 0) {
+        viewers.push(accountId);
       }
     });
 
@@ -970,6 +1143,18 @@ CreateTask.Motheds = {
       })
       .then(function (source) {
         if (source.status && source.data) {
+          // 有任务参与者时，以参与者类型(type:2)追加
+          if (viewers.length) {
+            ajaxRequest
+              .webAddMembersToTask({
+                task_id: source.data.taskID,
+                account_ids: viewers.join(','),
+                project_id: settings.ProjectID || '',
+                type: 2,
+              })
+              .catch(function () {});
+          }
+
           safeLocalStorageSetItem('lastProjectId', settings.ProjectID);
 
           source.data.taskName = source.data.name;

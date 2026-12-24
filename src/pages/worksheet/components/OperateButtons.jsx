@@ -14,7 +14,7 @@ import {
   CONFIG_BUTTON_ID,
   FILL_BUTTON_ID,
   getExcelCalcGridButtons,
-  isFillLocked,
+  shouldShowFillButton,
 } from './ExcelCalc/config';
 import {
   filterButtonBySheetSwitchPermit,
@@ -122,8 +122,10 @@ export default function OperateButtons({
   buttons = filterButtonBySheetSwitchPermit(buttons, sheetSwitchPermit, viewId, row);
   // ExcelCalc 二开注入：应用配置登记的表（模板表→配置模板 / 数据表→填写数据）在行尾操作列追加按钮
   let excelCalcButtons = getExcelCalcGridButtons(appId, worksheetId);
-  // 行内「完成输入」检查框已勾选 → 该行填写已完成，隐藏「填写数据」按钮
-  excelCalcButtons = excelCalcButtons.filter(b => b.type !== FILL_BUTTON_ID || !isFillLocked(controls, row));
+  // 「填写数据」仅在行内存在「完成输入」检查框、该字段在当前视图可见且未勾选时显示
+  excelCalcButtons = excelCalcButtons.filter(
+    b => b.type !== FILL_BUTTON_ID || shouldShowFillButton(controls, row, (view && view.controls) || []),
+  );
   if (excelCalcButtons.length) {
     buttons = [...buttons, ...excelCalcButtons];
   }

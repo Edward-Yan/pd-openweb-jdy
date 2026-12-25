@@ -50,6 +50,14 @@ export const FILL_BUTTON_ID = 'jdy_excelcalc_fill';
 export const FILL_LOCK_CONTROL_NAME = '完成输入';
 
 /**
+ * 「激励系数」非空校验（仅工资核算简表生效）：登记名精确等于 FILL_COEFF_REQUIRED_WORKSHEET_NAME
+ * 的数据表，行内「激励系数」（type 6）为空时不显示「填写数据」按钮（见 isCoefficientFilled）；
+ * 改名需同步此处。
+ */
+export const FILL_COEFF_CONTROL_NAME = '激励系数';
+export const FILL_COEFF_REQUIRED_WORKSHEET_NAME = '工资核算简表';
+
+/**
  * 「填写数据」按钮是否显示：行内存在「完成输入」检查框、该字段在当前视图可见且未勾选才显示。
  * 字段未建立 / 在视图中被隐藏 / 已勾选（该行填写完成）→ 不显示。
  * @param {Array} controls 工作表控件列表（SheetContext.controls）
@@ -68,8 +76,24 @@ export function shouldShowFillButton(controls, row, hidedControlIds = []) {
 }
 
 /**
+ * 行内「激励系数」是否非空：字段不存在视为通过（不拦截）；undefined/null/'' 视为空，0 是有效值。
+ * @returns {boolean} true = 通过（不因系数为空而隐藏按钮）
+ */
+export function isCoefficientFilled(controls, row) {
+  if (!row || !Array.isArray(controls)) return true;
+  const coeffControl = controls.find(
+    c => c.type === 6 && String(c.controlName || '').trim() === FILL_COEFF_CONTROL_NAME,
+  );
+  if (!coeffControl) return true;
+  const value = row[coeffControl.controlId];
+  return !(value === undefined || value === null || value === '');
+}
+
+/**
  * 网格视图行尾操作列的「填写数据」注入按钮：
  * 应用配置缓存（进应用时预加载）命中 opType=excel 且 worksheetId 匹配才注入，否则返回 null。
+ * 登记名精确等于 FILL_COEFF_REQUIRED_WORKSHEET_NAME 的表附加 requireCoeffCheck 标记
+ * （行内「激励系数」为空时隐藏按钮，见 OperateButtons 过滤逻辑）。
  * onClick 由 OperateButtons 的 type 分支处理（打开 FillDataDialog）。
  */
 export function getExcelCalcGridFillButton(appId, worksheetId) {
@@ -78,7 +102,8 @@ export function getExcelCalcGridFillButton(appId, worksheetId) {
     e => e.opType === 'excel' && e.worksheetId === worksheetId,
   );
   if (!hit) return null;
-  return buildFillButton(() => {});
+  const requireCoeffCheck = hit.worksheetName === FILL_COEFF_REQUIRED_WORKSHEET_NAME;
+  return buildFillButton(() => {}, { requireCoeffCheck });
 }
 
 /**
@@ -110,8 +135,9 @@ export function getExcelCalcGridButtons(appId, worksheetId) {
 /**
  * 构建「填写数据」按钮对象（注意事项同 buildConfigButton）。
  * @param {Function} onClick
+ * @param {object} [extra] 附加标记（如 requireCoeffCheck：行内激励系数为空时隐藏按钮）
  */
-export function buildFillButton(onClick) {
+export function buildFillButton(onClick, extra = {}) {
   return {
     btnId: FILL_BUTTON_ID,
     type: FILL_BUTTON_ID,
@@ -120,6 +146,7 @@ export function buildFillButton(onClick) {
     color: 'transparent',
     showAsPrimary: false,
     onClick,
+    ...(extra.requireCoeffCheck ? { requireCoeffCheck: true } : {}),
   };
 }
 

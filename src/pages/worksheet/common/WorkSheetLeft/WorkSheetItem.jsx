@@ -9,7 +9,13 @@ import { getEmbedValue } from 'src/components/Form/core/formUtils/helper';
 import { transferValue } from 'src/pages/widgetConfig/widgetSetting/components/DynamicDefaultValue/util';
 import { canEditApp, canEditData } from 'src/pages/worksheet/redux/actions/util';
 import OaCountBadge from 'src/components/OaCountBadge';
-import { getOaNavCount, OA_SSE_COUNTS_EVENT } from 'src/socket/oaSse';
+import { getOaCountKey } from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
+import {
+  getOaActiveCountSheet,
+  getOaNavCount,
+  OA_SSE_COUNTS_EVENT,
+  setOaActiveCountSheet,
+} from 'src/socket/oaSse';
 import { getTranslateInfo } from 'src/utils/app';
 import { emitter } from 'src/utils/common';
 import { addBehaviorLog } from 'src/utils/project';
@@ -34,14 +40,48 @@ export default class WorkSheetItem extends Component {
 
   componentDidMount() {
     emitter.addListener(OA_SSE_COUNTS_EVENT, this.handleOaCountsChange);
+    this.syncOaActiveCountSheet();
+  }
+
+  componentDidUpdate() {
+    this.syncOaActiveCountSheet();
   }
 
   componentWillUnmount() {
     emitter.removeListener(OA_SSE_COUNTS_EVENT, this.handleOaCountsChange);
+    const workSheetId = _.get(this.props, 'appItem.workSheetId');
+    if (workSheetId && getOaActiveCountSheet()?.workSheetId === workSheetId) {
+      setOaActiveCountSheet(null);
+    }
   }
 
   handleOaCountsChange = () => {
     this.forceUpdate();
+  };
+
+  /** 选中数量菜单时登记上下文，供 SSE countUpdate 后刷新列表（含发文/收文父级名） */
+  syncOaActiveCountSheet = () => {
+    const { appId, appItem, activeSheetId } = this.props;
+    const { workSheetId, parentWorkSheetName } = appItem || {};
+    const workSheetName = getTranslateInfo(appId, null, workSheetId).name || appItem.workSheetName;
+
+    if (activeSheetId !== workSheetId) {
+      if (getOaActiveCountSheet()?.workSheetId === workSheetId) {
+        setOaActiveCountSheet(null);
+      }
+      return;
+    }
+
+    const countKey = getOaCountKey(appId, workSheetId, workSheetName, parentWorkSheetName);
+    if (countKey) {
+      setOaActiveCountSheet({
+        appId,
+        workSheetId,
+        workSheetName,
+        parentName: parentWorkSheetName,
+        countKey,
+      });
+    }
   };
 
   svgColor(isActive) {

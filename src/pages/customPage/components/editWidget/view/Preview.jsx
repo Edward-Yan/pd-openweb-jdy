@@ -15,7 +15,6 @@ import {
   buildDetailUrl,
   ensureIframeConfigLoaded,
   getMenuConfig,
-  getOaCountKey,
 } from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
 
 const Wrap = styled.div`
@@ -186,16 +185,19 @@ export function View(props) {
     const views = state?.sheet?.views;
     const view = base && views ? _.find(views, { viewId: base.viewId }) || views[0] : null;
     if (ref && view) {
-      ref.dispatch(refreshSheet(view, { noLoading: true }));
+      ref.dispatch(refreshSheet(view, { noLoading: true, isRefreshBtn: true }));
     } else {
       setRefreshKey(k => k + 1);
     }
   };
 
-  // SSE countUpdate：当前为待办/待阅等带数量菜单时，刷新表格
+  // SSE countUpdate：由 oaSse 判断当前为数量菜单后派发，这里按路由 worksheetId 刷新当前页表格
   useEffect(() => {
-    const onOaCountUpdate = () => {
-      if (!getOaCountKey(appId, currentMenuAppId)) return;
+    const onOaCountUpdate = payload => {
+      // 只刷新当前路由对应的自定义页视图
+      if (payload?.worksheetId && currentMenuAppId && payload.worksheetId !== currentMenuAppId) {
+        return;
+      }
       refreshSingleView();
     };
     emitter.addListener(OA_SSE_COUNT_UPDATE_EVENT, onOaCountUpdate);

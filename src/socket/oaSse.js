@@ -1,5 +1,9 @@
 import _ from 'lodash';
-import { getOaCountKey, isOaRelatedAppAsync } from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
+import {
+  getOaCountKey,
+  isOaCountMenuPage,
+  isOaRelatedAppAsync,
+} from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
 import { emitter } from 'src/utils/common';
 
 export const OA_SSE_COUNTS_EVENT = 'OA_SSE_COUNTS';
@@ -12,6 +16,8 @@ const SSE_TIMEOUT_MS = 600000;
 let currentAppId = null;
 let syncToken = 0;
 let oaCounts = null;
+/** 侧栏当前选中的数量菜单上下文（含发文/收文父级名，供刷新判断） */
+let oaActiveCountSheet = null;
 
 /** 从当前路由解析 appId / worksheetId（自定义页 id 或工作表 id） */
 const getCurrentRouteIds = () => {
@@ -32,13 +38,30 @@ const getCurrentRouteIds = () => {
 };
 
 /**
- * 若当前页是待办/待阅等带数量的 OA 菜单，则刷新表格数据
+ * 登记当前选中的 OA 数量菜单（由侧栏 WorkSheetItem 在 active 时写入）
+ */
+export const setOaActiveCountSheet = info => {
+  oaActiveCountSheet = info || null;
+};
+
+export const getOaActiveCountSheet = () => oaActiveCountSheet;
+
+/**
+ * 若当前选中页在 OA_MENU_COUNT_KEYS 数量菜单内（含发文/收文管理下的待办任务），则刷新列表
  */
 const tryRefreshCurrentOaSheet = () => {
   const { appId, worksheetId } = getCurrentRouteIds();
   const effectiveAppId = appId || currentAppId;
   if (!effectiveAppId || !worksheetId) return;
-  if (!getOaCountKey(effectiveAppId, worksheetId)) return;
+
+  const active = oaActiveCountSheet;
+  const activeMatch = active && active.workSheetId === worksheetId;
+  // 优先用侧栏登记的父级名（发文管理/收文管理），否则再走配置索引
+  const shouldRefresh =
+    activeMatch ||
+    isOaCountMenuPage(effectiveAppId, worksheetId, active?.workSheetName, active?.parentName);
+
+  if (!shouldRefresh) return;
 
   emitter.emit(OA_SSE_COUNT_UPDATE_EVENT, { appId: effectiveAppId, worksheetId });
   // 兼容直接打开的工作表视图
@@ -134,6 +157,7 @@ export const disconnectOaSse = () => {
     }
   }
   currentAppId = null;
+  oaActiveCountSheet = null;
   setOaCounts(null);
 };
 

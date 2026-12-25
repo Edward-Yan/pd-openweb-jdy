@@ -4,6 +4,11 @@ import _ from 'lodash';
 import todoEmpty from 'staticfiles/images/todolist.png';
 import styled from 'styled-components';
 import { Icon, LoadDiv } from 'ming-ui';
+import IframeModal from 'src/pages/customPage/components/WidgetContent/IframeModal';
+import {
+  buildWorkflowDetailUrl,
+  shouldUseWorkflowIframe,
+} from 'src/pages/customPage/components/WidgetContent/menuClickConfig';
 import instanceVersionApi from 'src/pages/workflow/api/instanceVersion';
 import { getStateParam, TABS } from 'src/pages/workflow/MyProcess/config';
 import { getTodoCount } from 'src/pages/workflow/MyProcess/Entry';
@@ -258,6 +263,7 @@ export default function Process(props) {
   const [todoLoading, setTodoLoading] = useState(true);
   const [todoList, setTodoList] = useState([]);
   const [selectProcess, setSelectProcess] = useState(null);
+  const [iframeSrc, setIframeSrc] = useState('');
   const [showViewAll, setShowViewAll] = useState(false);
   useEffect(() => {
     todoDisplay === 1 && fetchTodoList();
@@ -267,8 +273,8 @@ export default function Process(props) {
     }
   }, [todoDisplay, flag]);
 
-  const fetchTodoList = () => {
-    setTodoLoading(true);
+  const fetchTodoList = (silent = false) => {
+    if (!silent) setTodoLoading(true);
     const params = {
       pageIndex: 1,
       pageSize: 30,
@@ -277,10 +283,39 @@ export default function Process(props) {
     instanceVersionApi.getTodoList(params).then(res => {
       if (res) {
         setTodoList(res);
-        setTodoLoading(false);
+        if (!silent) setTodoLoading(false);
         setShowViewAll(res.length >= 20);
+      } else if (!silent) {
+        setTodoLoading(false);
       }
     });
+  };
+
+  /** 列表项点击：命中 OA 配置时用 iframe 打开详情，否则走原生 ExecDialog */
+  const openTodoItem = async item => {
+    if (shouldUseWorkflowIframe(item)) {
+      setSelectProcess(item);
+      setIframeSrc('');
+      try {
+        const src = await buildWorkflowDetailUrl(item);
+        setIframeSrc(src);
+      } catch (_) {}
+      return;
+    }
+
+    setSelectProcess(item);
+    setIframeSrc('');
+  };
+
+  const closeTodoItem = () => {
+    setSelectProcess(null);
+    setIframeSrc('');
+  };
+
+  /** 关闭 iframe 后静默刷新列表与数量，不展示 loading */
+  const refreshTodoAfterClose = () => {
+    fetchTodoList(true);
+    getTodoCount().then(data => updateCountData(data));
   };
 
   const handleRead = item => {
@@ -379,7 +414,7 @@ export default function Process(props) {
           >
             {todoList.map((item, index) => {
               return (
-                <div key={index} className="listItem" onClick={() => setSelectProcess(item)}>
+                <div key={index} className="listItem" onClick={() => openTodoItem(item)}>
                   <img src={_.get(item, 'createAccount.avatar')} />
                   <div className="bold mLeft8 overflow_ellipsis" title={item.title || _l('未命名')}>
                     {item.title || _l('未命名')}
@@ -414,40 +449,52 @@ export default function Process(props) {
         )}
 
         {selectProcess ? (
-          <Suspense fallback={null}>
-            <LoadableExecDialog
-              id={selectProcess.id}
-              workId={selectProcess.workId}
-              onClose={() => setSelectProcess(null)}
-              onRead={() => {
-                if (currentTab === TABS.WAITING_EXAMINE) {
-                  handleRead(selectProcess);
-                }
-              }}
-              onSave={() => {
-                if ([TABS.WAITING_APPROVE, TABS.WAITING_FILL].includes(currentTab)) {
-                  handleSave(selectProcess);
-                }
-              }}
-              onError={() => {
-                if ([TABS.WAITING_APPROVE, TABS.WAITING_FILL].includes(currentTab)) {
-                  handleSave(selectProcess);
-                }
-
-                if (currentTab === TABS.MY_SPONSOR || currentTab === TABS.COMPLETE) {
-                  const newList = todoList.filter(n => n.workId !== selectProcess.workId);
-                  setTodoList(newList);
-
-                  if (currentTab === TABS.MY_SPONSOR) {
-                    const { mySponsor } = countData;
-                    updateCountData({ ...countData, mySponsor: mySponsor - 1 });
+          shouldUseWorkflowIframe(selectProcess) ? (
+            iframeSrc ? (
+              <IframeModal
+                visible
+                src={iframeSrc}
+                title={selectProcess.title || _l('审批详情')}
+                onClose={closeTodoItem}
+                afterClose={refreshTodoAfterClose}
+              />
+            ) : null
+          ) : (
+            <Suspense fallback={null}>
+              <LoadableExecDialog
+                id={selectProcess.id}
+                workId={selectProcess.workId}
+                onClose={closeTodoItem}
+                onRead={() => {
+                  if (currentTab === TABS.WAITING_EXAMINE) {
+                    handleRead(selectProcess);
                   }
-                }
+                }}
+                onSave={() => {
+                  if ([TABS.WAITING_APPROVE, TABS.WAITING_FILL].includes(currentTab)) {
+                    handleSave(selectProcess);
+                  }
+                }}
+                onError={() => {
+                  if ([TABS.WAITING_APPROVE, TABS.WAITING_FILL].includes(currentTab)) {
+                    handleSave(selectProcess);
+                  }
 
-                setSelectProcess(null);
-              }}
-            />
-          </Suspense>
+                  if (currentTab === TABS.MY_SPONSOR || currentTab === TABS.COMPLETE) {
+                    const newList = todoList.filter(n => n.workId !== selectProcess.workId);
+                    setTodoList(newList);
+
+                    if (currentTab === TABS.MY_SPONSOR) {
+                      const { mySponsor } = countData;
+                      updateCountData({ ...countData, mySponsor: mySponsor - 1 });
+                    }
+                  }
+
+                  closeTodoItem();
+                }}
+              />
+            </Suspense>
+          )
         ) : null}
       </React.Fragment>
     );

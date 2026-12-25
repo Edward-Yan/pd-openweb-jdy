@@ -299,6 +299,25 @@ class IFrameConfigLoader {
     }
     return null;
   }
+
+  /**
+   * 当前选中页是否属于 OA_MENU_COUNT_KEYS 数量菜单（用于 SSE 后刷新列表）
+   * 覆盖：待办/待阅…以及「发文管理/待办任务」「收文管理/待办任务」
+   */
+  isOaCountMenuPage(appId, workSheetId, workSheetName, parentName) {
+    if (!appId || !workSheetId) return false;
+    if (this.getOaCountKey(appId, workSheetId, workSheetName, parentName)) return true;
+
+    const cfg = this.getMenuConfig(appId, workSheetId);
+    if (!cfg) return false;
+    if (resolveOaMenuCountKey(cfg)) return true;
+
+    const name = cfg.menuName || workSheetName || '';
+    if (!name) return false;
+    if (OA_MENU_COUNT_KEYS[name]) return true;
+    // 配置里可能只有「待办任务」，对应 发文管理/待办任务、收文管理/待办任务
+    return Object.keys(OA_MENU_COUNT_KEYS).some(key => key === name || key.endsWith(`/${name}`));
+  }
 }
 
 /** 单例实例，模块加载即启动 */
@@ -362,6 +381,13 @@ export function isOaRelatedApp(appId) {
  */
 export function getOaCountKey(appId, workSheetId, workSheetName, parentName) {
   return loader.getOaCountKey(appId, workSheetId, workSheetName, parentName);
+}
+
+/**
+ * 当前选中页是否属于 OA_MENU_COUNT_KEYS 数量菜单（含发文/收文管理下的待办任务）
+ */
+export function isOaCountMenuPage(appId, workSheetId, workSheetName, parentName) {
+  return loader.isOaCountMenuPage(appId, workSheetId, workSheetName, parentName);
 }
 
 /**

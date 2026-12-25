@@ -162,14 +162,8 @@ export default function FillDataDialog(props) {
           receiveControls.find(c => c.controlName === m.fieldName);
         let value;
         if (control && (m.controlType === 29 || control.type === 29)) {
-          // 关联记录控件（29）：GetRowByID 的控件值自带关联记录显示名（item.name），toCellValue 直接提取；
-          // 显示名同时上报后端缓存，供保存回调替换附件时拼接「附件名-人员显示名」
+          // 关联记录控件（29）：GetRowByID 的控件值自带关联记录显示名（item.name），toCellValue 直接提取
           value = toCellValue(control.value, m.controlType);
-          if (value) {
-            excelCalcApi
-              .stashSavePersonName({ worksheetId, rowId: recordId, personName: String(value) })
-              .catch(() => {});
-          }
         } else {
           value = toCellValue(control && control.value, m.controlType);
         }

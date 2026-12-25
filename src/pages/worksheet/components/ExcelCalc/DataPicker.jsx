@@ -57,6 +57,7 @@ export default function DataPicker({
           visible
           projectId={projectId}
           filterAppIds={registeredAppIds}
+          ignoreAppRole
           currentAppId={dataAppId || undefined}
           selectedAppId={dataAppId || undefined}
           selectedWorksheetId={dataWorksheetId || undefined}

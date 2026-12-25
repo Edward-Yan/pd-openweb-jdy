@@ -14,6 +14,7 @@ import {
   CONFIG_BUTTON_ID,
   FILL_BUTTON_ID,
   getExcelCalcGridButtons,
+  isCoefficientFilled,
   shouldShowFillButton,
 } from './ExcelCalc/config';
 import {
@@ -122,9 +123,13 @@ export default function OperateButtons({
   buttons = filterButtonBySheetSwitchPermit(buttons, sheetSwitchPermit, viewId, row);
   // ExcelCalc 二开注入：应用配置登记的表（模板表→配置模板 / 数据表→填写数据）在行尾操作列追加按钮
   let excelCalcButtons = getExcelCalcGridButtons(appId, worksheetId);
-  // 「填写数据」仅在行内存在「完成输入」检查框、该字段在当前视图可见且未勾选时显示
+  // 「填写数据」显隐：「完成输入」存在、视图可见且未勾选；
+  // 工资核算简表（requireCoeffCheck）还要求行内「激励系数」非空
   excelCalcButtons = excelCalcButtons.filter(
-    b => b.type !== FILL_BUTTON_ID || shouldShowFillButton(controls, row, (view && view.controls) || []),
+    b =>
+      b.type !== FILL_BUTTON_ID ||
+      (shouldShowFillButton(controls, row, (view && view.controls) || []) &&
+        !(b.requireCoeffCheck && !isCoefficientFilled(controls, row))),
   );
   if (excelCalcButtons.length) {
     buttons = [...buttons, ...excelCalcButtons];

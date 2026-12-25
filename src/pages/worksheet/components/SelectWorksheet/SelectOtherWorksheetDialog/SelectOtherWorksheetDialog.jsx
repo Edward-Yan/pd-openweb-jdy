@@ -22,6 +22,7 @@ export default class extends Component {
     description: PropTypes.string, // 描述
     hideAppLabel: PropTypes.bool, // 隐藏应用标题
     filterAppIds: PropTypes.array, // 应用白名单（归一化比对：去连字符小写）；不传或为空则不过滤
+    ignoreAppRole: PropTypes.bool, // 跳过「管理员/开发者」应用级角色过滤（有权限访问即可选）
   };
   constructor(props) {
     super(props);
@@ -33,7 +34,7 @@ export default class extends Component {
     };
   }
   componentDidMount() {
-    const { projectId, currentAppId, filterAppIds } = this.props;
+    const { projectId, currentAppId, filterAppIds, ignoreAppRole } = this.props;
     homeAppAjax.getAllHomeApp().then(data => {
       let apps = [];
 
@@ -49,7 +50,7 @@ export default class extends Component {
       const allowedAppIds = (filterAppIds || []).map(id => String(id).replace(/-/g, '').toLowerCase());
       this.setState({
         myApps: apps
-          .filter(app => canEditApp(app.permissionType) && !app.isLock)
+          .filter(app => (ignoreAppRole || canEditApp(app.permissionType)) && !app.isLock)
           .filter(app => !allowedAppIds.length || allowedAppIds.includes(String(app.id).replace(/-/g, '').toLowerCase()))
           .map(app =>
             app.id === currentAppId

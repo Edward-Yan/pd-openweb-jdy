@@ -141,17 +141,6 @@ const excelCalcApi = {
   getFilezSaveStatus(args, options = {}) {
     return request('GET', '/filez/save-status', args, options);
   },
-
-  /**
-   * 上报填写会话的人员列字段显示名：POST /excel/filez/save-meta
-   * 保存回调替换附件时按「附件名-人员显示名」重命名附件文件。
-   * 打开填写弹框时由 FillDataDialog 在输入回填阶段上报（值为关联记录控件的显示名）。
-   * @param {object} args { worksheetId, rowId, personName }
-   * @returns {Promise<{stashed: boolean}>}
-   */
-  stashSavePersonName(args, options = {}) {
-    return request('POST', '/filez/save-meta', args, options);
-  },
 };
 
 export default excelCalcApi;

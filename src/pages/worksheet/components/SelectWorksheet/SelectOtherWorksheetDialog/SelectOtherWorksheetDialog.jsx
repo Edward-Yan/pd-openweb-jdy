@@ -23,6 +23,7 @@ export default class extends Component {
     hideAppLabel: PropTypes.bool, // 隐藏应用标题
     filterAppIds: PropTypes.array, // 应用白名单（归一化比对：去连字符小写）；不传或为空则不过滤
     ignoreAppRole: PropTypes.bool, // 跳过「管理员/开发者」应用级角色过滤（有权限访问即可选）
+    loadAllowedWorksheetIds: PropTypes.func, // (appId) => Promise<string[]|null>：工作表白名单（按所选应用查询）；不传则不过滤
   };
   constructor(props) {
     super(props);
@@ -64,7 +65,7 @@ export default class extends Component {
     }
   }
   loadWorksheetsOfApp(appId) {
-    const { projectId, worksheetType } = this.props;
+    const { projectId, worksheetType, loadAllowedWorksheetIds } = this.props;
 
     if (worksheetType === 2) {
       syncTaskApi
@@ -77,13 +78,21 @@ export default class extends Component {
           });
         });
     } else {
-      homeAppAjax.getWorksheetsByAppId({ appId, type: worksheetType }).then(data => {
-        this.setState({
-          worksheetsOfSelectedApp: data
-            .filter(o => o.createType !== 1)
-            .map(sheet => ({ text: sheet.workSheetName, value: sheet.workSheetId })),
+      // 工作表白名单（如执行应用配置登记的 opType=excel 数据表）与工作表列表并行获取后过滤；
+      // 白名单获取失败/返回 null 时不过滤（fail-open）
+      const fetchAllowed = loadAllowedWorksheetIds
+        ? Promise.resolve(loadAllowedWorksheetIds(appId)).catch(() => null)
+        : Promise.resolve(null);
+      Promise.all([homeAppAjax.getWorksheetsByAppId({ appId, type: worksheetType }), fetchAllowed])
+        .then(([data, allowedIds]) => {
+          const allowed = Array.isArray(allowedIds) ? allowedIds : [];
+          this.setState({
+            worksheetsOfSelectedApp: data
+              .filter(o => o.createType !== 1)
+              .filter(o => !allowed.length || allowed.includes(o.workSheetId))
+              .map(sheet => ({ text: sheet.workSheetName, value: sheet.workSheetId })),
+          });
         });
-      });
     }
   }
   render() {

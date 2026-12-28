@@ -43,11 +43,11 @@ export const CONFIG_BUTTON_ID = 'jdy_excelcalc_config';
 export const FILL_BUTTON_ID = 'jdy_excelcalc_fill';
 
 /**
- * 「填写数据」完成标记：行内名为「完成输入」的检查框（type 36）控件。
- * 仅当数据表建立了此列且该行未勾选时才显示「填写数据」按钮（见 shouldShowFillButton）；
- * 改名需同步此处。
+ * 「填写数据」完成标记：行内名为「数据状态」的单选（type 11）控件。
+ * 仅当数据表建立了此列、该字段在当前视图可见且状态为空（未处理）时才显示「填写数据」按钮
+ * （见 shouldShowFillButton）；状态为「完成输入」/「数据锁定」即隐藏；改名需同步此处。
  */
-export const FILL_LOCK_CONTROL_NAME = '完成输入';
+export const FILL_LOCK_CONTROL_NAME = '数据状态';
 
 /**
  * 「激励系数」非空校验（仅工资核算简表生效）：登记名精确等于 FILL_COEFF_REQUIRED_WORKSHEET_NAME
@@ -58,21 +58,56 @@ export const FILL_COEFF_CONTROL_NAME = '激励系数';
 export const FILL_COEFF_REQUIRED_WORKSHEET_NAME = '工资核算简表';
 
 /**
- * 「填写数据」按钮是否显示：行内存在「完成输入」检查框、该字段在当前视图可见且未勾选才显示。
- * 字段未建立 / 在视图中被隐藏 / 已勾选（该行填写完成）→ 不显示。
+ * 「填写数据」按钮是否显示：行内存在「数据状态」单选控件、该字段在当前视图可见且状态为空才显示。
+ * 字段未建立 / 在视图中被隐藏 / 状态为「完成输入」或「数据锁定」（该行填写完成或已锁定）→ 不显示。
  * @param {Array} controls 工作表控件列表（SheetContext.controls）
  * @param {object} row 网格行数据（键 = controlId）
  * @param {Array} hidedControlIds 当前视图隐藏字段 id 列表（view.controls）
  * @returns {boolean} true = 显示按钮
  */
+/**
+ * 单选行值解析为「选中的选项值列表」：
+ * 明道云内部行数据（GetFilterRows）会把数组型字段序列化为 JSON 字符串（空值 = "[]"，
+ * 选中 = "[\"<选项Key>\"]"），并兼容 真数组 / 对象包装 / 纯文本（Key 或显示名）形态。
+ */
+function parseSelectedValues(raw) {
+  if (raw === undefined || raw === null) return [];
+  let v = raw;
+  if (typeof v === 'string') {
+    const t = v.trim();
+    if (!t) return [];
+    if (t.startsWith('[') || t.startsWith('{')) {
+      try {
+        v = JSON.parse(t);
+      } catch (e) {
+        return [t];
+      }
+    } else {
+      return [t];
+    }
+  }
+  if (!Array.isArray(v)) v = [v];
+  return v
+    .map(item => {
+      if (item && typeof item === 'object') {
+        const s = item.value ?? item.Value ?? item.name ?? item.Name ?? item.sid ?? item.Sid ?? item.key ?? item.Key;
+        return s === undefined || s === null ? '' : String(s).trim();
+      }
+      return String(item).trim();
+    })
+    .filter(Boolean);
+}
+
 export function shouldShowFillButton(controls, row, hidedControlIds = []) {
   if (!row || !Array.isArray(controls)) return false;
   const lockControl = controls.find(
-    c => c.type === 36 && String(c.controlName || '').trim() === FILL_LOCK_CONTROL_NAME,
+    c => c.type === 11 && String(c.controlName || '').trim() === FILL_LOCK_CONTROL_NAME,
   );
   if (!lockControl || (hidedControlIds || []).includes(lockControl.controlId)) return false;
-  const value = row[lockControl.controlId];
-  return !(value === true || value === 'true' || value === 1 || value === '1');
+  // 业务语义：数据状态为空 = 未处理（可填写）；非空（完成输入/数据锁定/未来新状态）= 停止填写。
+  // 注意：前端 controls 的 options 可能为滞后缓存（含已删选项、缺新增选项），不要依赖选项枚举判定。
+  const selected = parseSelectedValues(row[lockControl.controlId]);
+  return selected.length === 0;
 }
 
 /**

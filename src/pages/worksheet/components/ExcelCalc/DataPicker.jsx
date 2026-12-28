@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import SelectOtherWorksheetDialog from 'src/pages/worksheet/components/SelectWorksheet/SelectOtherWorksheetDialog';
-import { getCachedExcelAppConfig } from 'src/api/excelCalc';
+import { preloadExcelAppConfig, getCachedExcelAppConfig } from 'src/api/excelCalc';
 
 /**
  * 数据选择器：选择本模板配置服务的目标数据表（可跨应用），
@@ -24,6 +24,15 @@ export default function DataPicker({
   // 执行应用配置表登记的全部应用 id（进入配置弹框前 preloadExcelAppConfig 已缓存当前应用配置）
   const cached = getCachedExcelAppConfig(appId);
   const registeredAppIds = (cached && cached.registeredAppIds) || [];
+
+  /** 所选应用中登记为 opType=excel 的工作表 id 列表（工作表下拉白名单）；未登记/失败返回 null 不过滤 */
+  async function loadExcelWorksheetIds(selectedAppId) {
+    if (!selectedAppId) return null;
+    const res = await preloadExcelAppConfig(selectedAppId);
+    if (!res || !Array.isArray(res.config)) return null;
+    const ids = res.config.filter(e => e.opType === 'excel').map(e => e.worksheetId);
+    return ids.length ? ids : null;
+  }
 
   const openPicker = () => {
     if (!disabled) {
@@ -58,6 +67,7 @@ export default function DataPicker({
           projectId={projectId}
           filterAppIds={registeredAppIds}
           ignoreAppRole
+          loadAllowedWorksheetIds={loadExcelWorksheetIds}
           currentAppId={dataAppId || undefined}
           selectedAppId={dataAppId || undefined}
           selectedWorksheetId={dataWorksheetId || undefined}

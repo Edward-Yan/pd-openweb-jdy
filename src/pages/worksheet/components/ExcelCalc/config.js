@@ -73,6 +73,7 @@ export const FILL_COEFF_REQUIRED_WORKSHEET_NAME = '工资核算简表';
 function parseSelectedValues(raw) {
   if (raw === undefined || raw === null) return [];
   let v = raw;
+
   if (typeof v === 'string') {
     const t = v.trim();
     if (!t) return [];
@@ -86,6 +87,7 @@ function parseSelectedValues(raw) {
       return [t];
     }
   }
+
   if (!Array.isArray(v)) v = [v];
   return v
     .map(item => {
@@ -93,6 +95,7 @@ function parseSelectedValues(raw) {
         const s = item.value ?? item.Value ?? item.name ?? item.Name ?? item.sid ?? item.Sid ?? item.key ?? item.Key;
         return s === undefined || s === null ? '' : String(s).trim();
       }
+
       return String(item).trim();
     })
     .filter(Boolean);
@@ -133,9 +136,7 @@ export function isCoefficientFilled(controls, row) {
  */
 export function getExcelCalcGridFillButton(appId, worksheetId) {
   const cached = getCachedExcelAppConfig(appId);
-  const hit = ((cached && cached.config) || []).find(
-    e => e.opType === 'excel' && e.worksheetId === worksheetId,
-  );
+  const hit = ((cached && cached.config) || []).find(e => e.opType === 'excel' && e.worksheetId === worksheetId);
   if (!hit) return null;
   const requireCoeffCheck = hit.worksheetName === FILL_COEFF_REQUIRED_WORKSHEET_NAME;
   return buildFillButton(() => {}, { requireCoeffCheck });
@@ -148,9 +149,7 @@ export function getExcelCalcGridFillButton(appId, worksheetId) {
  */
 export function getExcelCalcGridConfigButton(appId, worksheetId) {
   const cached = getCachedExcelAppConfig(appId);
-  const hit = ((cached && cached.config) || []).find(
-    e => e.opType === 'template' && e.worksheetId === worksheetId,
-  );
+  const hit = ((cached && cached.config) || []).find(e => e.opType === 'template' && e.worksheetId === worksheetId);
   if (!hit) return null;
   return buildConfigButton(() => {});
 }
@@ -178,7 +177,7 @@ export function buildFillButton(onClick, extra = {}) {
     type: FILL_BUTTON_ID,
     name: _l('填写数据'),
     icon: 'custom_actions',
-    color: 'transparent',
+    color: 'var(--color-primary)',
     showAsPrimary: false,
     onClick,
     ...(extra.requireCoeffCheck ? { requireCoeffCheck: true } : {}),
@@ -198,7 +197,7 @@ export function buildConfigButton(onClick) {
     type: CONFIG_BUTTON_ID,
     name: _l('配置模板'),
     icon: 'custom_actions',
-    color: 'transparent',
+    color: 'var(--color-primary)',
     showAsPrimary: false,
     onClick,
   };

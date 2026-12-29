@@ -507,9 +507,9 @@ class TableViewBase extends React.Component {
       printList,
     });
     operatesButtons = filterButtonBySheetSwitchPermit(operatesButtons, this.sheetSwitchPermit, view.viewId);
-    // ExcelCalc 二开注入：应用配置登记的表（模板表→配置模板 / 数据表→填写数据）行尾操作列追加按钮
+    // ExcelCalc 二开注入：应用配置登记的表（模板表→配置模板 / 数据表→填写数据）按钮插到操作列最前面
     // （需与 OperateButtons 的渲染保持一致，否则列宽计算与整列显示判定会漏掉该按钮）
-    operatesButtons = [...operatesButtons, ...getExcelCalcGridButtons(appId, worksheetId)];
+    operatesButtons = [...getExcelCalcGridButtons(appId, worksheetId), ...operatesButtons];
     return operatesButtons;
   };
 

@@ -121,7 +121,7 @@ export default function OperateButtons({
     printList,
   });
   buttons = filterButtonBySheetSwitchPermit(buttons, sheetSwitchPermit, viewId, row);
-  // ExcelCalc 二开注入：应用配置登记的表（模板表→配置模板 / 数据表→填写数据）在行尾操作列追加按钮
+  // ExcelCalc 二开注入：应用配置登记的表（模板表→配置模板 / 数据表→填写数据）在行尾操作列最前面插入按钮
   let excelCalcButtons = getExcelCalcGridButtons(appId, worksheetId);
   // 「填写数据」显隐：「完成输入」存在、视图可见且未勾选；
   // 工资核算简表（requireCoeffCheck）还要求行内「激励系数」非空
@@ -132,7 +132,8 @@ export default function OperateButtons({
         !(b.requireCoeffCheck && !isCoefficientFilled(controls, row))),
   );
   if (excelCalcButtons.length) {
-    buttons = [...buttons, ...excelCalcButtons];
+    // 放到操作列最前面（如模板表的「配置模板」显示在「编辑」之前）
+    buttons = [...excelCalcButtons, ...buttons];
   }
   if (_.isObject(status)) {
     const isCustomBtnDisabled = button => button.type === 'custom_button' && !status[`${recordId}-${button.btnId}`];

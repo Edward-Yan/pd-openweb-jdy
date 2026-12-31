@@ -1,5 +1,5 @@
-import _ from 'lodash';
 import axios from 'axios';
+import _ from 'lodash';
 import worksheetApi from 'src/api/worksheet';
 import { buildMutualTrustAuthUrl } from 'src/pages/customPage/mutualTrust';
 
@@ -54,24 +54,32 @@ export function resolveOaMenuCountKey(item = {}) {
   if (item.countKey && typeof item.countKey === 'string') {
     return item.countKey;
   }
+
   const name = item.menuName || '';
+
   if (OA_MENU_COUNT_KEYS[name]) {
     return OA_MENU_COUNT_KEYS[name];
   }
+
   const parent = item.parentName || item.groupName || item.sectionName || '';
+
   if (parent && OA_MENU_COUNT_KEYS[`${parent}/${name}`]) {
     return OA_MENU_COUNT_KEYS[`${parent}/${name}`];
   }
+
   // 待办任务：按 detailUrl 兜底区分发文 / 收文
   if (name === '待办任务') {
     const url = item.detailUrl || '';
+
     if (/发文|sendDoc|dispatch|edocType=0|type=send/i.test(url)) {
       return 'sendDocTodoCount';
     }
+
     if (/收文|receiveTodo|receipt|edocType=1|type=receive/i.test(url)) {
       return 'receiveTodoCount';
     }
   }
+
   return null;
 }
 
@@ -104,6 +112,7 @@ class IFrameConfigLoader {
   async _init() {
     // 1. 先尝试读 localStorage 缓存（同步），尽快填充 menuIndex
     const cached = this._readCache();
+
     if (cached) {
       this._applyConfigList(cached);
       this._cacheLoaded = true;
@@ -115,6 +124,7 @@ class IFrameConfigLoader {
     } catch (e) {
       console.warn('[IFrameConfigLoader] 配置接口请求失败，使用缓存数据', e);
     }
+
     return this;
   }
 
@@ -145,6 +155,7 @@ class IFrameConfigLoader {
     });
     // 兼容两种返回格式：{ success, data: { list } } / 直接数组
     const list = _.get(data, 'data.list') || _.get(data, 'list') || (Array.isArray(data) ? data : []);
+
     if (_.get(data, 'success') === false || !list.length) {
       return;
     }
@@ -186,6 +197,7 @@ class IFrameConfigLoader {
             if (item.worksheetId) {
               newOaCountIndex[`${effectiveAppId}__${item.worksheetId}`] = countKey;
             }
+
             if (item.menuAppId) {
               newOaCountIndex[`${effectiveAppId}__${item.menuAppId}`] = countKey;
             }
@@ -204,6 +216,7 @@ class IFrameConfigLoader {
           if (!newWorkflowIndex[effectiveAppId]) {
             newWorkflowIndex[effectiveAppId] = [];
           }
+
           newWorkflowIndex[effectiveAppId].push({
             ...item,
             appId: effectiveAppId,
@@ -214,8 +227,10 @@ class IFrameConfigLoader {
 
       // 互信认证配置 —— 取第一条有效记录
       const trustList = cfg.MUTUAL_TRUST_CONFIG || [];
+
       if (!newMutualTrustConfig && trustList.length > 0) {
         const first = trustList[0];
+
         if (first.sourceSystemId && first.targetSystemId) {
           newMutualTrustConfig = {
             sourceSystemId: first.sourceSystemId,
@@ -289,14 +304,17 @@ class IFrameConfigLoader {
     if (workSheetId && this.oaCountIndex[`${appId}__${workSheetId}`]) {
       return this.oaCountIndex[`${appId}__${workSheetId}`];
     }
+
     // 分组下同名菜单：发文管理/待办任务、收文管理/待办任务
     if (workSheetName && parentName && OA_MENU_COUNT_KEYS[`${parentName}/${workSheetName}`]) {
       return OA_MENU_COUNT_KEYS[`${parentName}/${workSheetName}`];
     }
+
     // 兜底：按菜单名匹配（待办 / 待阅 / 文书待办 / 文书待阅）
     if (workSheetName && OA_MENU_COUNT_KEYS[workSheetName]) {
       return OA_MENU_COUNT_KEYS[workSheetName];
     }
+
     return null;
   }
 
@@ -424,26 +442,54 @@ export async function buildDetailUrl(config, row) {
 
   try {
     if (rowId) {
-      const rowRes = await worksheetApi.getRowByID({
-        worksheetId: config.worksheetId,
-        rowId,
-        getTemplate: true,
-      });
+      // 优先从点击行自带数据按固定字段 ID 取值，缺失的再走 getRowByID 补
+      const getFieldValue = controlName => {
+        const fieldId = OA_ROW_FIELD_IDS[controlName];
+        return fieldId && row[fieldId] !== undefined ? normalizeOaFieldValue(row[fieldId]) : undefined;
+      };
 
-      const receiveControls = _.get(rowRes, 'receiveControls') || _.get(rowRes, 'row.receiveControls') || [];
+      const values = {};
+      const missing = [];
+
+      const collect = controlName => {
+        const value = getFieldValue(controlName);
+
+        if (value === undefined) {
+          missing.push(controlName);
+        } else {
+          values[controlName] = value;
+        }
+      };
+
+      if (!config.instanceIdFromRowId) {
+        collect('关联实例');
+      }
+
+      _.forEach(config.customFields || {}, controlName => collect(controlName));
+
+      if (missing.length) {
+        const rowRes = await worksheetApi.getRowByID({
+          worksheetId: config.worksheetId,
+          rowId,
+          getTemplate: true,
+        });
+        const receiveControls = _.get(rowRes, 'receiveControls') || _.get(rowRes, 'row.receiveControls') || [];
+        missing.forEach(controlName => {
+          const control = _.find(receiveControls, { controlName });
+          values[controlName] = control?.value || '';
+        });
+      }
 
       // instanceId
       if (config.instanceIdFromRowId) {
         instanceId = rowId;
       } else {
-        const relation = _.find(receiveControls, { controlName: '关联实例' });
-        instanceId = relation?.value || '';
+        instanceId = values['关联实例'] || '';
       }
 
       // customFields：paramKey → controlName
       _.forEach(config.customFields || {}, (controlName, paramKey) => {
-        const control = _.find(receiveControls, { controlName });
-        customFieldValues[paramKey] = control?.value || '';
+        customFieldValues[paramKey] = values[controlName] || '';
       });
     }
   } catch (e) {
@@ -472,6 +518,7 @@ export async function buildDetailUrl(config, row) {
 
   // 从配置接口获取互信认证参数（sourceSystemId / targetSystemId）
   const trustConfig = loader.getMutualTrustConfig();
+
   if (trustConfig) {
     // 追加互信标记和 targetSystemId，使 parseMutualTrustParams 能识别该 url 为启用互信
     const separator = url.includes('?') ? '&' : '?';
@@ -507,10 +554,34 @@ export async function shouldUseWorkflowIframeAsync(item) {
 }
 
 /**
+ * OA 同步表（待办/抄送表，应用为复制创建、字段一致）固定字段 ID
+ * 后续计划迁入 exec-app-data-config 接口下发，先固定写死
+ */
+const OA_ROW_FIELD_IDS = {
+  节点ID: '6a17e09a5316635236f58fb1',
+  关联实例: '6a17e025500985c6cfe5d505',
+  阅读状态: '6a4e110760567e76303339ab',
+};
+
+/**
+ * 点击行数据（GetFilterRows 形态）中数组型控件值为 JSON 字符串（如 '["Key"]'），
+ * 归一化为 URL 参数值：数组转逗号拼接，其余原样返回
+ */
+function normalizeOaFieldValue(value) {
+  if (typeof value !== 'string' || !value.startsWith('[')) return value || '';
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter(Boolean).join(',') : value;
+  } catch {
+    return value;
+  }
+}
+
+/**
  * 为流程待办卡片构建 OA 详情 iframe URL
  *
  * 先按 item.app.id 找到该应用的全部 workflowConfig（同一 appId 可有多套，如待办 type=todo / 抄送 type=cc），
- * 再通过 GetWorkItem 返回的 worksheetId 匹配对应配置，按配置的 worksheetId 查行数据拼参数。
+ * 再通过 GetWorkItem 返回的 worksheetId 匹配对应配置，按配置的 worksheetId 查行数据（固定字段 ID 取值）拼参数。
  * 参数为超集 + 只替换 detailUrl 中存在的 key，天然兼容 todo / cc 两种地址格式。
  *
  * @param {object} item - 待办卡片数据（from instanceVersion.getTodoList）
@@ -523,6 +594,7 @@ export async function buildWorkflowDetailUrl(item) {
   if (!configs.length) return '';
   let rowId = '';
   let workflowConfig = configs[0];
+
   try {
     // 1. 通过 workId 反查 OA 同步表行：返回 { worksheetId, rowId }，worksheetId 表明行归属哪张表
     const workItemRes = await worksheetApi.getWorkItem({
@@ -542,23 +614,29 @@ export async function buildWorkflowDetailUrl(item) {
 
       const receiveControls = _.get(rowRes, 'receiveControls') || _.get(rowRes, 'row.receiveControls') || [];
 
+      // 优先按 OA_ROW_FIELD_IDS 固定字段 ID（controlId）取值，未命中回退 controlName 匹配
+      const getFieldValue = controlName => {
+        const fieldId = OA_ROW_FIELD_IDS[controlName];
+        const control =
+          (fieldId && _.find(receiveControls, { controlId: fieldId })) || _.find(receiveControls, { controlName });
+        return control?.value || '';
+      };
+
       // instanceId：配置要求从行 ID 取时直接用 rowId，否则取「关联实例」控件值
       let instanceId = '';
+
       if (workflowConfig.instanceIdFromRowId) {
         instanceId = rowId;
       } else {
-        const relation = _.find(receiveControls, { controlName: '关联实例' });
-        instanceId = relation?.value || '';
+        instanceId = getFieldValue('关联实例');
       }
 
-      const node = _.find(receiveControls, { controlName: '节点ID' });
-      const nodeId = node?.value || '';
+      const nodeId = getFieldValue('节点ID');
 
       // customFields：paramKey → controlName（如 cc 配置的 isRead ← 阅读状态）
       const customFieldValues = {};
       _.forEach(workflowConfig.customFields || {}, (controlName, paramKey) => {
-        const control = _.find(receiveControls, { controlName });
-        customFieldValues[paramKey] = control?.value || '';
+        customFieldValues[paramKey] = getFieldValue(controlName);
       });
 
       // 参数超集：替换循环只处理 detailUrl 中实际存在的 key（如 cc 地址无 instanceId=，自动跳过）
@@ -582,10 +660,12 @@ export async function buildWorkflowDetailUrl(item) {
       });
       // 从配置接口获取互信认证参数，追加互信标记使 parseMutualTrustParams 能识别
       const trustConfig = loader.getMutualTrustConfig();
+
       if (trustConfig) {
         const separator = url.includes('?') ? '&' : '?';
         url = `${url}${separator}sysMutualTrust=true&targetSystemId=${encodeURIComponent(trustConfig.targetSystemId)}`;
       }
+
       // 详情页启用互信（sysMutualTrust=true）时：以详情页 url 作为 redirectUrl 换取 jumpToken，
       // iframe 地址改为认证中心地址；未启用时原样返回
       return buildMutualTrustAuthUrl(url, trustConfig || {});
@@ -605,10 +685,12 @@ export async function buildWorkflowDetailUrl(item) {
   url = url.replace(/(jdyWorkId=)([^&]*)/, `$1${encodeURIComponent(item.workId)}`);
   // 降级路径同样接入互信认证
   const trustConfig = loader.getMutualTrustConfig();
+
   if (trustConfig) {
     const separator = url.includes('?') ? '&' : '?';
     url = `${url}${separator}sysMutualTrust=true&targetSystemId=${encodeURIComponent(trustConfig.targetSystemId)}`;
   }
+
   return buildMutualTrustAuthUrl(url, trustConfig || {});
 }
 
